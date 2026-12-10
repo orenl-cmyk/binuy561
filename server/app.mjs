@@ -2,7 +2,7 @@ import { createReadStream, existsSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { configStatus } from "./config.mjs";
 import { SOURCE_CONFIG, extractInstances, transformAssets, transformSites, transformSourceResponse } from "./transforms.mjs";
 import { UpstreamError } from "./origami.mjs";
@@ -10,6 +10,7 @@ import { UpstreamError } from "./origami.mjs";
 const DEFAULT_STATIC_DIR = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const SITE_ID_PATTERN = /^[a-f0-9]{24}$/i;
 const FILE_ID_PATTERN = /^[a-f0-9]{24}$/i;
+const ACCESS_COOKIE = "binuy_access";
 const STATIC_EXTENSIONS = new Set([".html", ".js", ".css", ".svg", ".jpeg", ".jpg", ".png", ".webp", ".ico"]);
 const STATIC_JSON_FILES = new Set(["manifest.json"]);
 const BLOCKED_PREFIXES = ["server/", ".git/", ".github/", ".do/", "node_modules/"];
@@ -79,6 +80,59 @@ function json(response, statusCode, body, headers = {}) {
     ...headers
   });
   response.end(payload);
+}
+
+const digest = (value) => createHash("sha256").update(String(value || ""), "utf8").digest();
+const digestHex = (value) => digest(value).toString("hex");
+const secureEqual = (left, right) => timingSafeEqual(digest(left), digest(right));
+
+function cookieValue(request, name) {
+  const header = String(request.headers.cookie || "");
+  for (const pair of header.split(";")) {
+    const index = pair.indexOf("=");
+    if (index < 0) continue;
+    if (pair.slice(0, index).trim() === name) return pair.slice(index + 1).trim();
+  }
+  return "";
+}
+
+function privateLinkAccess(request, response, url, config) {
+  const token = config.siteAccessToken;
+  if (!token) {
+    if (config.nodeEnv !== "production") return true;
+    json(response, 503, { error: { code: "access_not_configured", message: "Private access is not configured" } });
+    return false;
+  }
+
+  const supplied = url.searchParams.get("access") || "";
+  if (supplied && secureEqual(supplied, token)) {
+    url.searchParams.delete("access");
+    const location = url.pathname + (url.searchParams.size ? `?${url.searchParams.toString()}` : "");
+    response.writeHead(303, {
+      "Location": location || "/",
+      "Set-Cookie": `${ACCESS_COOKIE}=${digestHex(token)}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax`,
+      "Cache-Control": "no-store"
+    });
+    response.end();
+    return false;
+  }
+
+  if (secureEqual(cookieValue(request, ACCESS_COOKIE), digestHex(token))) return true;
+
+  if (url.pathname === "/health") return true;
+  const acceptsHtml = String(request.headers.accept || "").includes("text/html");
+  if (!acceptsHtml) {
+    json(response, 401, { error: { code: "private_link_required", message: "A valid private link is required" } });
+    return false;
+  }
+  const body = Buffer.from("<!doctype html><html lang=\"he\" dir=\"rtl\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>קישור פרטי נדרש</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f4f7f5;font-family:Arial,sans-serif;color:#24352c}.card{max-width:520px;margin:24px;padding:32px;border-radius:20px;background:#fff;box-shadow:0 18px 50px #2342}.card h1{margin-top:0}</style><main class=\"card\"><h1>נדרש קישור פרטי</h1><p>הקישור שפתחת אינו כולל הרשאת כניסה תקפה.</p></main></html>");
+  response.writeHead(401, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Content-Length": body.length,
+    "Cache-Control": "no-store"
+  });
+  response.end(body);
+  return false;
 }
 
 async function readJson(request, maxBytes) {
@@ -159,6 +213,8 @@ export function createAppServer({ config, origamiClient, staticDir = DEFAULT_STA
     let url;
     try {
       url = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`);
+
+      if (!privateLinkAccess(request, response, url, config)) return;
 
       if (request.method === "OPTIONS") {
         response.writeHead(204, {

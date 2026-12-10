@@ -18,7 +18,7 @@ const siteBody = {
   }]
 };
 
-async function withServer(run) {
+async function withServer(run, env = {}) {
   const config = loadConfig({
     PORT: "8080",
     NODE_ENV: "test",
@@ -26,7 +26,8 @@ async function withServer(run) {
     ORIGAMI_API_SECRET: "test-secret",
     ORIGAMI_ENTITY_API_URL: "http://127.0.0.1/entity",
     ORIGAMI_FILE_API_URL: "http://127.0.0.1/file",
-    SITES_CACHE_TTL_MS: "1000"
+    SITES_CACHE_TTL_MS: "1000",
+    ...env
   });
   const origamiClient = {
     async queryEntity({ entity }) {
@@ -67,6 +68,23 @@ test("serves health, UI and direct Origami-backed sites from one origin", async 
     assert.equal(page.status, 200);
     assert.match(await page.text(), /<title>מרחב בינוי<\/title>/);
   });
+});
+
+test("grants browser access through a private link without a password prompt", async () => {
+  await withServer(async (base) => {
+    const denied = await fetch(`${base}/`, { redirect: "manual", headers: { Accept: "text/html" } });
+    assert.equal(denied.status, 401);
+
+    const grant = await fetch(`${base}/?access=private-test-token`, { redirect: "manual" });
+    assert.equal(grant.status, 303);
+    assert.equal(grant.headers.get("location"), "/");
+    const cookie = grant.headers.get("set-cookie");
+    assert.match(cookie, /binuy_access=/);
+    assert.doesNotMatch(cookie, /private-test-token/);
+
+    const page = await fetch(`${base}/`, { headers: { Cookie: cookie.split(";", 1)[0] } });
+    assert.equal(page.status, 200);
+  }, { NODE_ENV: "production", SITE_ACCESS_TOKEN: "private-test-token" });
 });
 
 test("rejects unsafe routes and invalid data requests", async () => {

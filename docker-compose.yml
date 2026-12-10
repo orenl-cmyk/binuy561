@@ -31,8 +31,6 @@ services:
       - "443:443"
     environment:
       SITE_HOST: ${SITE_HOST:?Set SITE_HOST in .env}
-      SITE_AUTH_USER: ${SITE_AUTH_USER:?Set SITE_AUTH_USER in .env}
-      SITE_AUTH_HASH: ${SITE_AUTH_HASH:?Set SITE_AUTH_HASH in .env}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

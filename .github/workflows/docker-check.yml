@@ -24,9 +24,8 @@ jobs:
       - name: Validate proxy and Compose configuration
         env:
           SITE_HOST: test.example.com
-          SITE_AUTH_USER: test
-          SITE_AUTH_HASH: '$2a$14$Zkx19XLiW6VYouLHR5NmfOFU0z2GTNmpkT/5qqR7hx4IjWJPDhjvG'
+          SITE_ACCESS_TOKEN: private-test-token
         run: |
           cp .env.example .env
           docker compose config --quiet
-          docker run --rm -e SITE_HOST -e SITE_AUTH_USER -e SITE_AUTH_HASH -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+          docker run --rm -e SITE_HOST -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile

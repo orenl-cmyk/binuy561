@@ -32,13 +32,15 @@ export function loadConfig(env = process.env) {
     assetsCacheTtlMs: integer(env.ASSETS_CACHE_TTL_MS, 300000, 0, 86400000),
     maxRequestBodyBytes: integer(env.MAX_REQUEST_BODY_BYTES, 65536, 1024, 1048576),
     maxFileBytes: integer(env.MAX_FILE_BYTES, 20971520, 1024, 104857600),
-    allowedOrigin: String(env.APP_ALLOWED_ORIGIN || "")
+    allowedOrigin: String(env.APP_ALLOWED_ORIGIN || ""),
+    siteAccessToken: String(env.SITE_ACCESS_TOKEN || "")
   });
 }
 
 export function configStatus(config) {
   return {
     configured: Boolean(config.origamiUsername && config.origamiApiSecret),
+    accessConfigured: Boolean(config.siteAccessToken),
     entityEndpoint: new URL(config.origamiEntityApiUrl).origin,
     sitesEntity: config.sitesEntity
   };
