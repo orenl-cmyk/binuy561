@@ -57,6 +57,8 @@ docker compose up --build
 
 Docker Compose מפרסם את השירות רק על `127.0.0.1:8080`. לצורך בדיקה התחברו דרך SSH tunnel; אין לפתוח את פורט 8080 ישירות לאינטרנט.
 
+להפעלה בכתובת HTTPS הגדירו ב־`.env` את `SITE_HOST`,‏ `SITE_AUTH_USER` ו־`SITE_AUTH_HASH`. שירות Caddy מפרסם רק את פורטים `80` ו־`443`, מנפיק תעודת TLS אוטומטית ומגן על כל הממשק באמצעות Basic Auth. הסיסמה נשמרת כ־hash בלבד.
+
 בדיקות:
 
 ```powershell

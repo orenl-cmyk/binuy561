@@ -43,7 +43,8 @@ GET /siteP?siteId=<id>      -> ממשק HTML, לא Payload
 2. שיבטו את המאגר.
 3. העתיקו `.env.example` ל־`.env` והגדירו סודות.
 4. הפעילו `docker compose up -d --build`.
-5. השירות נקשר ל־`127.0.0.1:8080` בלבד. מקמו reverse proxy עם TLS לפניו; אין לפתוח את פורט `8080` או לחשוף HTTP לא מוצפן לייצור.
+5. השירות נקשר ל־`127.0.0.1:8080` בלבד. הגדירו `SITE_HOST`,‏ `SITE_AUTH_USER` ו־`SITE_AUTH_HASH`; שירות Caddy המצורף מספק HTTPS ו־Basic Auth על פורטים `80` ו־`443`.
+6. פתחו ב־Cloud Firewall רק את HTTP/80 ו־HTTPS/443 לציבור. אין לפתוח את פורט `8080`.
 
 ## Rollback
 
