@@ -1,10 +1,10 @@
-import { createReadStream, existsSync, statSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { configStatus } from "./config.mjs";
-import { SOURCE_CONFIG, extractInstances, transformAssets, transformSites, transformSourceResponse } from "./transforms.mjs";
+import { SOURCE_CONFIG, extractInstances, transformSites, transformSourceResponse } from "./transforms.mjs";
 import { UpstreamError } from "./origami.mjs";
 
 const DEFAULT_STATIC_DIR = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -188,6 +188,23 @@ function serveStatic(request, response, pathname, staticDir) {
   return true;
 }
 
+function readLocalAssetManifest(assetsDir) {
+  const manifestPath = resolve(assetsDir, "manifest.json");
+  if (!existsSync(manifestPath)) return { assets: {}, files: {} };
+  try {
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    return {
+      assets: manifest?.assets && typeof manifest.assets === "object" ? manifest.assets : {},
+      files: manifest?.files && typeof manifest.files === "object" ? manifest.files : {}
+    };
+  } catch {
+    const error = new Error("Local asset manifest is invalid");
+    error.statusCode = 503;
+    error.code = "assets_unavailable";
+    throw error;
+  }
+}
+
 function errorDetails(error) {
   if (error instanceof UpstreamError) {
     return { statusCode: error.statusCode || 502, code: error.code || "upstream_error", message: "Origami request failed" };
@@ -201,7 +218,13 @@ function errorDetails(error) {
   };
 }
 
-export function createAppServer({ config, origamiClient, staticDir = DEFAULT_STATIC_DIR, logger = console } = {}) {
+export function createAppServer({
+  config,
+  origamiClient,
+  staticDir = DEFAULT_STATIC_DIR,
+  assetsDir = config?.localAssetsDir ? resolve(config.localAssetsDir) : resolve(staticDir, "local-assets"),
+  logger = console
+} = {}) {
   if (!config || !origamiClient) throw new Error("config and origamiClient are required");
   const cache = createCache();
 
@@ -282,15 +305,8 @@ export function createAppServer({ config, origamiClient, staticDir = DEFAULT_STA
       }
 
       if (request.method === "GET" && url.pathname === "/assets") {
-        const assets = await cache.get("assets", config.assetsCacheTtlMs, async () => {
-          const upstream = await origamiClient.queryEntity({
-            entity: "e_124",
-            count: 500,
-            returnGroups: ["g_269", "g_268"]
-          });
-          return transformAssets(upstream);
-        });
-        json(response, 200, assets, { "Cache-Control": "public, max-age=300" });
+        const manifest = readLocalAssetManifest(assetsDir);
+        json(response, 200, manifest.assets, { "Cache-Control": "public, max-age=300" });
         return;
       }
 
@@ -303,13 +319,28 @@ export function createAppServer({ config, origamiClient, staticDir = DEFAULT_STA
           error.code = "invalid_asset";
           throw error;
         }
-        const file = await origamiClient.fetchFile(id);
+        const manifest = readLocalAssetManifest(assetsDir);
+        const entry = manifest.files[id];
+        if (!entry || !/^[a-f0-9]{24}\.bin$/i.test(String(entry.fileName || ""))) {
+          const error = new Error("Local asset was not found");
+          error.statusCode = 404;
+          error.code = "asset_not_found";
+          throw error;
+        }
+        const target = resolve(assetsDir, entry.fileName);
+        if (!target.startsWith(resolve(assetsDir) + sep) || !existsSync(target) || !statSync(target).isFile()) {
+          const error = new Error("Local asset was not found");
+          error.statusCode = 404;
+          error.code = "asset_not_found";
+          throw error;
+        }
+        const stat = statSync(target);
         response.writeHead(200, {
-          "Content-Type": file.contentType,
-          "Content-Length": file.buffer.length,
+          "Content-Type": String(entry.contentType || "application/octet-stream"),
+          "Content-Length": stat.size,
           "Cache-Control": "public, max-age=86400"
         });
-        response.end(file.buffer);
+        createReadStream(target).pipe(response);
         return;
       }
 

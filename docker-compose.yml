@@ -8,6 +8,8 @@ services:
       - "127.0.0.1:8080:8080"
     env_file:
       - .env
+    volumes:
+      - ./local-assets:/app/local-assets:ro
     restart: unless-stopped
     read_only: true
     tmpfs:
@@ -39,6 +41,19 @@ services:
     read_only: true
     tmpfs:
       - /tmp:size=16m,noexec,nosuid
+    security_opt:
+      - no-new-privileges:true
+
+  assets-sync:
+    image: binuy561:local
+    command: ["node", "server/sync-assets.mjs"]
+    env_file:
+      - .env
+    volumes:
+      - ./local-assets:/app/local-assets
+    user: "0:0"
+    profiles:
+      - tools
     security_opt:
       - no-new-privileges:true
 

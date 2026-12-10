@@ -45,6 +45,7 @@ GET /siteP?siteId=<id>      -> ממשק HTML, לא Payload
 4. הפעילו `docker compose up -d --build`.
 5. השירות נקשר ל־`127.0.0.1:8080` בלבד. הגדירו `SITE_HOST` ו־`SITE_ACCESS_TOKEN`; שירות Caddy המצורף מספק HTTPS, והשרת מאשר כניסה דרך קישור פרטי על פורטים `80` ו־`443`.
 6. פתחו ב־Cloud Firewall רק את HTTP/80 ו־HTTPS/443 לציבור. אין לפתוח את פורט `8080`.
+7. הריצו פעם אחת `docker compose --profile tools run --rm assets-sync`. הקבצים יישמרו ב־`local-assets/` ויישארו זמינים בין בניות ואתחולים ללא קריאות נוספות ל־Origami.
 
 ## Rollback
 

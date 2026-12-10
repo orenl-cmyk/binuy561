@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { loadConfig } from "./config.mjs";
 import { createAppServer } from "./app.mjs";
 
@@ -18,7 +21,7 @@ const siteBody = {
   }]
 };
 
-async function withServer(run, env = {}) {
+async function withServer(run, env = {}, prepareAssets = null) {
   const config = loadConfig({
     PORT: "8080",
     NODE_ENV: "test",
@@ -40,7 +43,9 @@ async function withServer(run, env = {}) {
     }
   };
   const logger = { error() {} };
-  const server = createAppServer({ config, origamiClient, logger });
+  const assetsDir = mkdtempSync(join(tmpdir(), "binuy561-assets-"));
+  prepareAssets?.(assetsDir);
+  const server = createAppServer({ config, origamiClient, assetsDir, logger });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const address = server.address();
@@ -50,6 +55,7 @@ async function withServer(run, env = {}) {
   } finally {
     server.close();
     await once(server, "close");
+    rmSync(assetsDir, { recursive: true, force: true });
   }
 }
 
@@ -85,6 +91,25 @@ test("grants browser access through a private link without a password prompt", a
     const page = await fetch(`${base}/`, { headers: { Cookie: cookie.split(";", 1)[0] } });
     assert.equal(page.status, 200);
   }, { NODE_ENV: "production", SITE_ACCESS_TOKEN: "private-test-token" });
+});
+
+test("serves asset metadata and files only from local storage", async () => {
+  const id = "e".repeat(24);
+  await withServer(async (base) => {
+    const assets = await fetch(`${base}/assets`).then((response) => response.json());
+    assert.deepEqual(assets, { building_generic: `/assets/file/${id}` });
+
+    const response = await fetch(`${base}/assets/file/${id}`);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("content-type"), "image/svg+xml");
+    assert.equal(await response.text(), "<svg/>");
+  }, {}, (assetsDir) => {
+    writeFileSync(join(assetsDir, `${id}.bin`), "<svg/>");
+    writeFileSync(join(assetsDir, "manifest.json"), JSON.stringify({
+      assets: { building_generic: `/assets/file/${id}` },
+      files: { [id]: { fileName: `${id}.bin`, contentType: "image/svg+xml", bytes: 6 } }
+    }));
+  });
 });
 
 test("rejects unsafe routes and invalid data requests", async () => {

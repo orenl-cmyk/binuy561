@@ -33,7 +33,8 @@ export function loadConfig(env = process.env) {
     maxRequestBodyBytes: integer(env.MAX_REQUEST_BODY_BYTES, 65536, 1024, 1048576),
     maxFileBytes: integer(env.MAX_FILE_BYTES, 20971520, 1024, 104857600),
     allowedOrigin: String(env.APP_ALLOWED_ORIGIN || ""),
-    siteAccessToken: String(env.SITE_ACCESS_TOKEN || "")
+    siteAccessToken: String(env.SITE_ACCESS_TOKEN || ""),
+    localAssetsDir: String(env.LOCAL_ASSETS_DIR || "")
   });
 }
 

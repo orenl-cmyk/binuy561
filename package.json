@@ -8,7 +8,8 @@
   },
   "scripts": {
     "start": "node server/index.mjs",
-    "check": "node --check server/index.mjs && node --check server/app.mjs && node --check server/origami.mjs && node --check server/transforms.mjs && node --check app.js && node --check structure.js",
+    "sync-assets": "node server/sync-assets.mjs",
+    "check": "node --check server/index.mjs && node --check server/app.mjs && node --check server/origami.mjs && node --check server/transforms.mjs && node --check server/sync-assets.mjs && node --check app.js && node --check structure.js",
     "test": "node --test server/*.test.mjs"
   },
   "dependencies": {

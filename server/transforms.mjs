@@ -285,13 +285,19 @@ function assetRows(body) {
 }
 
 export function transformAssets(body) {
+  return Object.fromEntries(
+    Object.entries(transformAssetEntries(body)).map(([type, entry]) => [type, `/assets/file/${entry.fileId}`])
+  );
+}
+
+export function transformAssetEntries(body) {
   const assets = {};
   for (const row of assetRows(body)) {
     const index = fieldIndex(row);
     const type = text(lookup(index, "fld_1948", "סוג", "type")).toLowerCase();
     const file = unwrap(lookup(index, "fld_1947", "קובץ", "file"));
     const fileId = file && typeof file === "object" ? String(file.file_id || "") : "";
-    if (type && /^[a-f0-9]{24}$/i.test(fileId)) assets[type] = `/assets/file/${fileId}`;
+    if (type && /^[a-f0-9]{24}$/i.test(fileId)) assets[type] = { type, fileId };
   }
   return assets;
 }

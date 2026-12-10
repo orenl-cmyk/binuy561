@@ -1,4 +1,6 @@
 node_modules/
+local-assets/*
+!local-assets/.gitkeep
 .env
 .env.*
 !.env.example
