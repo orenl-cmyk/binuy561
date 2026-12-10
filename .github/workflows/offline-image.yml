@@ -1,6 +1,8 @@
 name: Offline amd64 image
 
 on:
+  push:
+    branches: ["codex/phase-a-unified-app"]
   workflow_dispatch:
     inputs:
       version:
