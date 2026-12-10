@@ -95,6 +95,15 @@ test("grants browser access through a private link without a password prompt", a
   }, { NODE_ENV: "production", SITE_ACCESS_TOKEN: "private-test-token" });
 });
 
+test("allows direct URL access only when internal anonymous mode is explicitly enabled", async () => {
+  await withServer(async (base) => {
+    const page = await fetch(`${base}/`, { headers: { Accept: "text/html" } });
+    assert.equal(page.status, 200);
+    const sites = await fetch(`${base}/api/sites`);
+    assert.equal(sites.status, 200);
+  }, { NODE_ENV: "production", ALLOW_ANONYMOUS_ACCESS: "true" });
+});
+
 test("serves asset metadata and files only from local storage", async () => {
   const id = "e".repeat(24);
   await withServer(async (base) => {

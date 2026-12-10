@@ -98,6 +98,7 @@ function cookieValue(request, name) {
 }
 
 function privateLinkAccess(request, response, url, config) {
+  if (config.allowAnonymousAccess) return true;
   const token = config.siteAccessToken;
   if (!token) {
     if (config.nodeEnv !== "production") return true;

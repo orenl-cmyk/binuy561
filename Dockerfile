@@ -4,6 +4,10 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 
 FROM node:22-alpine AS runtime
+ARG APP_VERSION=dev
+LABEL org.opencontainers.image.title="Simply Sites" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      com.simplyapp.product="binuy561"
 ENV NODE_ENV=production \
     PORT=8080
 WORKDIR /app

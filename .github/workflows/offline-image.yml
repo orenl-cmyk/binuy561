@@ -1,0 +1,59 @@
+name: Offline amd64 image
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Package version (defaults to the commit short SHA)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: bash -n offline/install.sh offline/rollback.sh
+      - id: meta
+        name: Resolve package version
+        shell: bash
+        run: |
+          version="${{ inputs.version }}"
+          if [ -z "$version" ]; then version="$(git rev-parse --short=12 HEAD)"; fi
+          if ! [[ "$version" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "Invalid version: $version" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Build linux/amd64 image
+        run: |
+          docker build \
+            --platform linux/amd64 \
+            --build-arg APP_VERSION="${{ steps.meta.outputs.version }}" \
+            --tag "localhost/simply-sites:${{ steps.meta.outputs.version }}" \
+            .
+      - name: Export image
+        shell: bash
+        run: |
+          mkdir -p offline-artifact
+          docker save "localhost/simply-sites:${{ steps.meta.outputs.version }}" \
+            | gzip -9 > offline-artifact/simply-sites-image-amd64.tar.gz
+          printf '%s\n' "localhost/simply-sites:${{ steps.meta.outputs.version }}" > offline-artifact/IMAGE_REF
+          printf '%s\n' "${{ steps.meta.outputs.version }}" > offline-artifact/VERSION
+          (cd offline-artifact && sha256sum simply-sites-image-amd64.tar.gz > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: simply-sites-offline-image-amd64-${{ steps.meta.outputs.version }}
+          path: offline-artifact/
+          if-no-files-found: error
+          retention-days: 14
