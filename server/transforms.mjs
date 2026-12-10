@@ -21,7 +21,8 @@ export const SOURCE_CONFIG = Object.freeze({
   paka: { entity: "pakas", siteField: "fld_1346.instance_id" },
   milestones: { entity: "milestones", siteField: "fld_1942.instance_id" },
   budgetDetails: { entity: "e_98", siteField: "fld_1278.instance_id" },
-  withdrawals: { entity: "e_97", siteField: "fld_1503.instance_id" }
+  withdrawals: { entity: "e_97", siteField: "fld_1503.instance_id" },
+  contracts: { entity: "e_84", siteField: "fld_1178" }
 });
 
 const CONTRACT_DEFS = Object.freeze([
@@ -298,10 +299,69 @@ function enrichSourceRow(source, row, transformed = {}) {
     dateFields(result, "created", field("fld_1286", "מועד העברה למרחב", "תאריך יצירה"));
   }
 
+  if (source === "reviews") {
+    dateFields(result, "nextReview", field("תאריך ביקורת הבאה", "מועד ביקורת הבאה", "ביקורת הבאה"));
+  }
+
+  if (source === "paka") {
+    withValue(result, "executionStage", text(field("שלב ביצוע", "שלב נוכחי")));
+    const cumulativeAmount = Number(field("סכום מצטבר", "סכום ביצוע מצטבר"));
+    const utilization = Number(field("אחוז ניצול", "ניצול תקציבי"));
+    const remainingBalance = Number(field("יתרה", "יתרת חוזה"));
+    if (Number.isFinite(cumulativeAmount)) result.cumulativeAmount = cumulativeAmount;
+    if (Number.isFinite(utilization)) result.utilization = utilization;
+    if (Number.isFinite(remainingBalance)) result.remainingBalance = remainingBalance;
+  }
+
   return result;
 }
 
+function contractFromRow(row) {
+  const index = fieldIndex(row);
+  const field = (...names) => lookup(index, ...names);
+  const date = (value) => {
+    const current = unwrap(value);
+    return {
+      text: text(current),
+      timestamp: current && typeof current === "object" && Number.isFinite(Number(current.timestamp))
+        ? Number(current.timestamp)
+        : null
+    };
+  };
+  const number = (value) => {
+    const current = unwrap(value);
+    const parsed = Number(typeof current === "object" ? current?.text ?? current?.value : current);
+    return Number.isFinite(parsed) ? parsed : null;
+  };
+  const subject = field("fld_1061", "נושא");
+  const contractor = field("fld_1046", "שם הקבלן", "קבלן");
+  const start = date(field("fld_1299", "תאריך התחלה"));
+  const end = date(field("fld_1174", "תאריך סיום", "תוקף"));
+  return {
+    id: String(row?._id || row?.id || ""),
+    siteId: text(field("fld_1178", "מזהה אתר")),
+    subjectId: refId(subject),
+    subjectName: refText(subject) || text(subject),
+    responseType: text(field("fld_1038", "סוג מענה")),
+    maintenanceResponse: text(field("fld_1039", "מענה לאחזקה מקיפה")),
+    status: text(field("fld_1183", "סטטוס")),
+    contractorId: refId(contractor),
+    contractorName: refText(contractor) || text(contractor),
+    startDate: start.text,
+    startTs: start.timestamp,
+    endDate: end.text,
+    endTs: end.timestamp,
+    utilization: number(field("fld_1196", "אחוז ניצול")),
+    inRealization: number(field("fld_1509", "במימוש")),
+    balance: number(field("fld_1197", "מאזן החוזה", "יתרה")),
+    targetValue: number(field("fld_1175", "ערך יעד"))
+  };
+}
+
 export async function transformSourceResponse(source, body) {
+  if (source === "contracts") {
+    return extractInstances(body).map(contractFromRow).filter((row) => row.id);
+  }
   const expression = compiledTransforms.get(source);
   if (!expression) throw new Error(`Unknown transform source: ${source}`);
   const result = await expression.evaluate({ payload: body });

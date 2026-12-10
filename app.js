@@ -180,7 +180,8 @@ const state = {
         inventory:"idle",
         issues:"idle",
         reviews:"idle",
-        treatments:"idle"
+        treatments:"idle",
+        contracts:"idle"
     }
 
 };
@@ -715,7 +716,26 @@ function renderHeader(){
 
             <div class="header-meta">
 
-                <button type="button" class="cache-refresh-btn" id="refreshDataBtn" title="ניקוי המטמון וטעינת הנתונים מחדש">↻ <span>רענן נתונים</span></button>
+                <div class="refresh-actions">
+                    <button type="button" class="cache-refresh-btn" id="refreshDataBtn" title="טעינת הנתונים מחדש">
+                        <span class="refresh-spin" aria-hidden="true">↻</span>
+                        <span>רענן נתונים</span>
+                    </button>
+                    <button type="button" class="cache-settings-btn" id="refreshSettingsBtn" aria-label="אפשרויות רענון" aria-expanded="false" title="אפשרויות רענון וניקוי מטמון">
+                        ${pulseFactIcon("settings")}
+                    </button>
+                    <div class="refresh-menu" id="refreshMenu" hidden>
+                        <button type="button" data-refresh-action="reload">
+                            <strong>רענון נתונים</strong>
+                            <span>טעינה מחדש מהשרת</span>
+                        </button>
+                        <button type="button" data-refresh-action="clear">
+                            <strong>ניקוי מטמון ורענון</strong>
+                            <span>מנקה נתונים מקומיים וטוען גרסה עדכנית</span>
+                        </button>
+                        <small id="lastRefreshText"></small>
+                    </div>
+                </div>
 
                 ${
                     state.site
@@ -1438,7 +1458,7 @@ function renderScreen(screen){
     const routes = {
         site:renderSiteDashboard,
         buildings:renderBuildings,
-        rooms:renderBuildings,
+        rooms:renderRooms,
         inventory:renderInventory,
         issues:renderIssues,
         treatments:renderTreatments,
@@ -1531,6 +1551,11 @@ function renderNavigation(){
         {
             id:"buildings",
             label:"מבנים"
+        },
+
+        {
+            id:"rooms",
+            label:"חדרים"
         },
 
         {
@@ -1655,19 +1680,57 @@ function clearSitePBrowserCache(){
         Object.keys(sessionStorage).forEach(key=>{
             if(key.startsWith("siteP.")) sessionStorage.removeItem(key);
         });
+        Object.keys(localStorage).forEach(key=>{
+            if(key.startsWith("siteP.")) localStorage.removeItem(key);
+        });
     }catch(error){
         console.warn("[SITEP] cache clear failed",error);
     }
 }
 function bindCacheRefresh(){
     const btn=document.getElementById("refreshDataBtn");
+    const settings=document.getElementById("refreshSettingsBtn");
+    const menu=document.getElementById("refreshMenu");
+    const stamp=document.getElementById("lastRefreshText");
     if(!btn)return;
-    btn.onclick=()=>{
+
+    const markAndReload=clear=>{
         btn.disabled=true;
-        btn.innerHTML="↻ <span>טוען מחדש…</span>";
-        clearSitePBrowserCache();
+        btn.classList.add("is-loading");
+        btn.querySelector("span:last-child").textContent="טוען מחדש…";
+        if(clear) clearSitePBrowserCache();
+        try{localStorage.setItem("siteP.lastRefresh",String(Date.now()));}catch(_){ }
         location.reload();
     };
+
+    const last=Number(localStorage.getItem("siteP.lastRefresh")||0);
+    if(stamp) stamp.textContent=last
+        ? "רענון אחרון: "+new Date(last).toLocaleString("he-IL",{dateStyle:"short",timeStyle:"short"})
+        : "טרם בוצע רענון ידני";
+
+    btn.onclick=()=>markAndReload(false);
+    if(settings&&menu){
+        settings.onclick=event=>{
+            event.stopPropagation();
+            const willOpen=menu.hidden;
+            menu.hidden=!willOpen;
+            settings.setAttribute("aria-expanded",String(willOpen));
+        };
+        menu.querySelectorAll("[data-refresh-action]").forEach(action=>{
+            action.onclick=()=>markAndReload(action.dataset.refreshAction==="clear");
+        });
+        if(!window.__sitePRefreshOutsideBound){
+            window.__sitePRefreshOutsideBound=true;
+            document.addEventListener("click",event=>{
+                const activeMenu=document.getElementById("refreshMenu");
+                const activeSettings=document.getElementById("refreshSettingsBtn");
+                if(activeMenu&&!activeMenu.hidden&&!event.target.closest(".refresh-actions")){
+                    activeMenu.hidden=true;
+                    activeSettings?.setAttribute("aria-expanded","false");
+                }
+            });
+        }
+    }
 }
 
 /* =========================================================
@@ -3976,166 +4039,238 @@ function inventoryClass(item){
 }
 
 
-function renderInventory(){
+/* =========================================================
+   ENTITY PAGES — SHARED VISUALS, FILTERS AND CHARTS
+   ========================================================= */
 
-    state.screen =
-        "inventory";
+const ENTITY_COLORS=["#20a8c9","#8dc63f","#7b52d3","#e91e63","#f0a33b","#2f9d82","#68798a","#d66d55"];
 
+function topicValue(record){
+    return String(
+        record?.subjectName || record?.subject || record?.issueType ||
+        record?.type || record?.inventoryType || record?.category ||
+        record?.label || "כללי"
+    ).trim() || "כללי";
+}
 
-    const inventory =
-        arr(
-            getCache().inventory
-        );
+function topicKind(value){
+    const text=normalize(value);
+    if(/חשמל|גנרטור|סולאר|pv/.test(text)) return "electric";
+    if(/מים|ביוב|אינסטל|בריכ/.test(text)) return "water";
+    if(/מיזוג|מזגן|אוורור/.test(text)) return "climate";
+    if(/אש|כיבוי|גו[״\"]?כ/.test(text)) return "fire";
+    if(/דלת|שער/.test(text)) return "door";
+    if(/גינון|עץ|עצים/.test(text)) return "garden";
+    if(/תקשורת|מחשב|רשת/.test(text)) return "network";
+    if(/בינוי|שיפוץ|גג|מבנה/.test(text)) return "build";
+    return "general";
+}
 
+function topicIconSvg(value){
+    const icons={
+        electric:`<path d="M13.5 2 5 13h6l-1 9 9-12h-6l.5-8Z"/>`,
+        water:`<path d="M12 2S5.5 9.1 5.5 14.2a6.5 6.5 0 0 0 13 0C18.5 9.1 12 2 12 2Z"/><path d="M9 15.2c.4 1.4 1.4 2.2 3 2.5"/>`,
+        climate:`<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M12 3l-2 2m2-2 2 2M12 21l-2-2m2 2 2-2"/>`,
+        fire:`<path d="M13.2 2.5c.7 4.2-2.8 5-1.2 8.1 1.2-1.1 2.2-2.3 2.3-4 2.8 2.4 4.3 5 4.3 8A6.6 6.6 0 0 1 12 21a6.6 6.6 0 0 1-6.6-6.4c0-3.4 2-6.1 5.4-8.7-.3 2.5.7 3.8 2.4 4.7"/>`,
+        door:`<path d="M6 21V4l11-2v19M6 21h13M14 12h.1"/>`,
+        garden:`<path d="M12 21V9M12 14c-4.7 0-7.5-2.7-8-7 4.8-.2 7.5 2.4 8 7Zm0-3c.6-4.8 3.2-7.4 8-7-.2 4.7-3 7.1-8 7Z"/>`,
+        network:`<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 21h8M12 16v5M7 9h.1m3 0h6"/>`,
+        build:`<path d="m4 20 8-8m-5-7 3 3-2 2-3-3 2-2Zm8 8 4-4 4 4-4 4-4-4Z"/>`,
+        general:`<path d="m12 2 8 4.5v11L12 22l-8-4.5v-11L12 2Z"/><path d="m4 6.5 8 4.5 8-4.5M12 11v11"/>`
+    };
+    return `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${icons[topicKind(value)]}</svg>`;
+}
 
-    renderShell(`
+function topicIcon(value,label=""){
+    return `<span class="topic-icon topic-${topicKind(value)}" title="${esc(label||value||"כללי")}">${topicIconSvg(value)}</span>`;
+}
 
-        ${
-            hero(
-                "inventory",
-                "אינוונטר ומערכות",
-                state.site.name,
-                inventoryHeroVisual()
-            )
-        }
+function statusTone(value){
+    const text=normalize(value);
+    if(/הושלם|בוצע|סגור|תקין|אושר|פעיל|בתוקף/.test(text)) return "success";
+    if(/נדחה|בוטל|פקע|חריגה|איחור|פתוח|תקלה|לא תקין/.test(text)) return "danger";
+    if(/ממתין|בטיפול|בביצוע|בתהליך|חלקי|טרם/.test(text)) return "warning";
+    if(/חדש|נפתח|מתוכנן/.test(text)) return "info";
+    return "neutral";
+}
 
+function htmlCell(html){return {html:String(html||"")};}
 
-        ${inventoryGrid(
-            inventory
-        )}
+function statusBadge(value){
+    const label=String(value||"לא הוגדר");
+    return `<span class="status-badge status-${statusTone(label)}"><i></i>${esc(label)}</span>`;
+}
 
-    `);
+function displayDate(value){
+    const timestamp=epochMs(value);
+    return timestamp ? new Date(timestamp).toLocaleDateString("he-IL") : String(value||"");
+}
 
+function groupDistribution(items,labelFn,weightFn=()=>1){
+    const groups=new Map();
+    arr(items).forEach(item=>{
+        const label=String(labelFn(item)||"לא הוגדר").trim()||"לא הוגדר";
+        const weight=Number(weightFn(item));
+        groups.set(label,(groups.get(label)||0)+(Number.isFinite(weight)&&weight>0?weight:0));
+    });
+    return [...groups.entries()].map(([label,value])=>({label,value})).filter(x=>x.value>0).sort((a,b)=>b.value-a.value);
+}
 
-    bindInventoryCards();
+function segmentedBarWidget(title,subtitle,data){
+    const total=data.reduce((sum,item)=>sum+item.value,0);
+    return `<article class="viz-card segmented-widget">
+        <div class="viz-head"><div><strong>${esc(title)}</strong><span>${esc(subtitle||"")}</span></div><b>${esc(total.toLocaleString("he-IL"))}</b></div>
+        <div class="segmented-bar" aria-label="${esc(title)}">${data.slice(0,8).map((item,index)=>`<span style="--segment:${ENTITY_COLORS[index%ENTITY_COLORS.length]};--segment-width:${total?item.value/total*100:0}%" title="${esc(item.label)}: ${esc(item.value)}"></span>`).join("")}</div>
+        <div class="viz-legend">${data.slice(0,8).map((item,index)=>`<span><i style="background:${ENTITY_COLORS[index%ENTITY_COLORS.length]}"></i><b>${esc(item.label)}</b><em>${esc(item.value.toLocaleString("he-IL"))}</em></span>`).join("")||"<span>אין נתונים</span>"}</div>
+    </article>`;
+}
 
+function pieWidget(title,subtitle,data){
+    const shown=data.slice(0,7);
+    const total=shown.reduce((sum,item)=>sum+item.value,0);
+    let cursor=0;
+    const parts=shown.map((item,index)=>{
+        const start=cursor;
+        cursor+=total?item.value/total*100:0;
+        return `${ENTITY_COLORS[index%ENTITY_COLORS.length]} ${start}% ${cursor}%`;
+    });
+    return `<article class="viz-card pie-widget">
+        <div class="viz-head"><div><strong>${esc(title)}</strong><span>${esc(subtitle||"")}</span></div></div>
+        <div class="pie-layout"><div class="pie-chart" style="--pie:${parts.length?parts.join(","):"#e5edf1 0 100%"}"><span><b>${esc(total.toLocaleString("he-IL"))}</b><small>סה״כ</small></span></div>
+        <div class="viz-legend">${shown.map((item,index)=>`<span><i style="background:${ENTITY_COLORS[index%ENTITY_COLORS.length]}"></i><b>${esc(item.label)}</b><em>${esc(item.value.toLocaleString("he-IL"))}</em></span>`).join("")||"<span>אין נתונים</span>"}</div></div>
+    </article>`;
+}
+
+function entityFilterBar(id,{search="חיפוש חופשי",selects=[]}={}){
+    return `<section class="entity-filter-bar" id="${esc(id)}">
+        <label class="entity-search"><span>חיפוש</span><input type="search" data-entity-search placeholder="${esc(search)}"></label>
+        ${selects.map(select=>`<label><span>${esc(select.label)}</span><select data-filter-key="${esc(select.key)}"><option value="">הכול</option>${unique(select.values||[]).map(value=>`<option value="${esc(value)}">${esc(value)}</option>`).join("")}</select></label>`).join("")}
+        <button type="button" class="filter-clear" data-filter-clear>ניקוי פילטרים</button>
+        <div class="filter-result-count" data-filter-count></div>
+    </section>`;
+}
+
+function filterAttrs(filters={},search=""){
+    return `data-filter-item data-search="${esc(normalize(search))}" ${Object.entries(filters).map(([key,value])=>`data-filter-${key}="${esc(normalize(value))}"`).join(" ")}`;
+}
+
+function bindEntityFilters(id){
+    const bar=document.getElementById(id);
+    if(!bar)return;
+    const scope=bar.closest(".entity-page")||document;
+    const items=[...scope.querySelectorAll("[data-filter-item]")];
+    const search=bar.querySelector("[data-entity-search]");
+    const selects=[...bar.querySelectorAll("[data-filter-key]")];
+    const count=bar.querySelector("[data-filter-count]");
+    const apply=()=>{
+        const q=normalize(search?.value);
+        let visible=0;
+        items.forEach(item=>{
+            const searchMatch=!q||normalize(item.dataset.search).includes(q);
+            const selectMatch=selects.every(select=>{
+                const expected=normalize(select.value);
+                return !expected||normalize(item.dataset["filter"+select.dataset.filterKey.charAt(0).toUpperCase()+select.dataset.filterKey.slice(1)])===expected;
+            });
+            item.hidden=!(searchMatch&&selectMatch);
+            if(!item.hidden)visible++;
+        });
+        if(count) count.textContent=`${visible} מתוך ${items.length}`;
+    };
+    search?.addEventListener("input",apply);
+    selects.forEach(select=>select.addEventListener("change",apply));
+    bar.querySelector("[data-filter-clear]")?.addEventListener("click",()=>{
+        if(search)search.value="";
+        selects.forEach(select=>select.value="");
+        apply();
+    });
+    apply();
+}
+
+function renderRooms(){
+    state.screen="rooms";
+    const rooms=arr(getCache().rooms);
+    renderShell(`<div class="entity-page rooms-page">
+        ${hero("buildings","חדרים",state.site.name,buildingHeroVisual())}
+        ${entityFilterBar("roomsFilters",{
+            search:"שם או מספר חדר",
+            selects:[
+                {key:"building",label:"מבנה",values:rooms.map(x=>x.buildingName)},
+                {key:"floor",label:"קומה",values:rooms.map(x=>x.floorName)},
+                {key:"category",label:"קטגוריה",values:rooms.map(x=>x.category)}
+            ]
+        })}
+        <section class="panel">
+            <div class="panel-head"><div><div class="panel-title">חדרי המחנה</div><div class="panel-sub">${rooms.length} חדרים · לחץ לפתיחת האינוונטר בחדר</div></div></div>
+            <div class="entity-card-grid">
+                ${rooms.map(room=>`<article class="entity-card room-entity-card" data-room-id="${esc(room.id)}" ${filterAttrs({building:room.buildingName,floor:room.floorName,category:room.category},[room.name,room.number,room.buildingName,room.floorName,room.category,room.subCategory].join(" "))}>
+                    ${topicIcon(room.category||"מבנה",room.category)}
+                    <div class="entity-card-copy"><span class="entity-card-kicker">${esc(room.buildingName||"מבנה לא הוגדר")}${room.floorName?` · ${esc(room.floorName)}`:""}</span><strong>${esc(room.name||`חדר ${room.number||""}`)}</strong><small>${esc([room.category,room.subCategory].filter(Boolean).join(" · ")||"ללא סיווג")}</small></div>
+                    <span class="entity-card-arrow">←</span>
+                </article>`).join("")||empty("לא נמצאו חדרים")}
+            </div>
+        </section>
+    </div>`);
+    document.querySelectorAll("[data-room-id]").forEach(element=>{
+        element.onclick=()=>{
+            state.room=rooms.find(room=>String(room.id)===String(element.dataset.roomId));
+            if(state.room)renderRoomDetail();
+        };
+    });
+    bindEntityFilters("roomsFilters");
 }
 
 
-function inventoryGrid(inventory){
-
-    return `
-
-        <section class="panel">
-
-            <div class="panel-head">
-
-                <div>
-
-                    <div class="panel-title">
-                        ציוד ומערכות
-                    </div>
-
-                    <div class="panel-sub">
-
-                        ${inventory.length}
-                        פריטים · לחץ לפרטים
-
-                    </div>
-
-                </div>
-
-            </div>
-
-
-            <div class="inventory-grid">
-
-                ${
-                    inventory.length
-                        ? inventory.map(
-                            item => `
-
-                                <article
-                                    class="
-                                        inventory-card
-                                        ${inventoryClass(
-                                            item
-                                        )}
-                                    "
-                                    data-inventory-id="${esc(
-                                        item.id
-                                    )}">
-
-
-                                    <span class="inventory-subject">
-
-                                        ${esc(
-                                            item.subjectName ||
-                                            item.type ||
-                                            "אינוונטר"
-                                        )}
-
-                                    </span>
-
-
-                                    <div class="card-title">
-
-                                        ${esc(
-                                            item.name ||
-                                            item.inventoryName ||
-                                            item.type ||
-                                            "פריט"
-                                        )}
-
-                                    </div>
-
-
-                                    <div class="card-meta">
-
-                                        ${
-                                            item.manufacturer
-                                                ? `
-                                                    <span>
-                                                        ${esc(
-                                                            item.manufacturer
-                                                        )}
-                                                    </span>
-                                                `
-                                                : ""
-                                        }
-
-                                        ${
-                                            item.condition
-                                                ? `
-                                                    <span>
-                                                        ${esc(
-                                                            item.condition
-                                                        )}
-                                                    </span>
-                                                `
-                                                : ""
-                                        }
-
-                                        ${
-                                            item.quantity
-                                                ? `
-                                                    <span>
-                                                        כמות
-                                                        ${esc(
-                                                            item.quantity
-                                                        )}
-                                                    </span>
-                                                `
-                                                : ""
-                                        }
-
-                                    </div>
-
-                                </article>
-
-                            `
-                        ).join("")
-                        : empty(
-                            "לא נמצאו פריטי אינוונטר"
-                        )
-                }
-
-            </div>
-
+function renderInventory(){
+    state.screen="inventory";
+    const inventory=arr(getCache().inventory);
+    const bySubject=groupDistribution(inventory,topicValue,item=>Number(item.quantity)||1);
+    const byBuilding=groupDistribution(inventory,item=>item.buildingName||"ללא מבנה",item=>Number(item.quantity)||1);
+    renderShell(`<div class="entity-page inventory-page">
+        ${hero("inventory","אינוונטר ומערכות",state.site.name,inventoryHeroVisual())}
+        <section class="entity-dashboard two-columns">
+            ${segmentedBarWidget("כמות לפי נושא","חלוקת כלל היחידות באינוונטר",bySubject)}
+            ${pieWidget("כמות לפי מבנה","המבנים בעלי הכמות הגבוהה ביותר",byBuilding)}
         </section>
+        ${entityFilterBar("inventoryFilters",{
+            search:"ציוד, יצרן או מיקום",
+            selects:[
+                {key:"subject",label:"נושא",values:inventory.map(topicValue)},
+                {key:"building",label:"מבנה",values:inventory.map(x=>x.buildingName)},
+                {key:"status",label:"מצב / כשירות",values:inventory.map(x=>x.readiness||x.status||x.condition)}
+            ]
+        })}
+        ${inventoryGrid(inventory,true)}
+    </div>`);
+    bindInventoryCards();
+    bindEntityFilters("inventoryFilters");
+}
 
-    `;
 
+function inventoryGrid(inventory,withFilters=false){
+    return `<section class="panel">
+        <div class="panel-head"><div><div class="panel-title">ציוד ומערכות</div><div class="panel-sub">${inventory.length} פריטים · לחץ לפרטים</div></div></div>
+        <div class="inventory-grid rich-inventory-grid">
+            ${inventory.length?inventory.map(item=>{
+                const subject=topicValue(item);
+                const status=item.readiness||item.status||item.condition||item.inspectionStatus||"לא הוגדר";
+                const next=item.nextReviewDate||item.nextReview||"";
+                const attrs=withFilters?filterAttrs({subject,building:item.buildingName,status},[item.name,item.inventoryName,item.manufacturer,item.location,item.buildingName,item.roomName,subject,status].join(" ")):"";
+                return `<article class="inventory-card rich-entity-card ${inventoryClass(item)}" data-inventory-id="${esc(item.id)}" ${attrs}>
+                    <div class="entity-card-motif">${topicIconSvg(subject)}</div>
+                    <div class="inventory-card-top">${topicIcon(subject,subject)}<span class="inventory-subject">${esc(subject)}</span>${statusBadge(status)}</div>
+                    <div class="card-title">${esc(item.name||item.inventoryName||item.inventoryType||item.type||"פריט")}</div>
+                    <div class="card-meta card-meta-grid">
+                        ${item.buildingName?`<span><b>מבנה</b>${esc(item.buildingName)}</span>`:""}
+                        ${item.roomName?`<span><b>חדר</b>${esc(item.roomName)}</span>`:""}
+                        ${item.manufacturer?`<span><b>יצרן</b>${esc(item.manufacturer)}</span>`:""}
+                        <span><b>כמות</b>${esc(item.quantity||1)}</span>
+                        ${item.totalCost?`<span><b>שווי</b>${esc(moneyShort(item.totalCost))}</span>`:""}
+                        ${next?`<span class="next-review"><b>ביקורת הבאה</b>${esc(displayDate(next))}</span>`:`<span class="next-review is-missing"><b>ביקורת הבאה</b>לא נקבעה</span>`}
+                    </div>
+                </article>`;
+            }).join(""):empty("לא נמצאו פריטי אינוונטר")}
+        </div>
+    </section>`;
 }
 
 
@@ -4208,7 +4343,9 @@ function openInventoryDrawer(item){
 
     wrapper.innerHTML = `
 
-        <aside class="drawer">
+        <aside class="drawer entity-drawer">
+
+            <div class="drawer-motif">${topicIconSvg(topicValue(item))}</div>
 
             <button
                 class="drawer-close">
@@ -4218,90 +4355,30 @@ function openInventoryDrawer(item){
             </button>
 
 
-            <h2 class="drawer-title">
-
-                ${esc(
-                    item.name ||
-                    item.inventoryName ||
-                    item.type ||
-                    "פריט אינוונטר"
-                )}
-
-            </h2>
-
-
-            <div class="drawer-sub">
-
-                ${esc(
-                    item.subjectName ||
-                    ""
-                )}
-
-            </div>
+            <div class="drawer-heading">${topicIcon(topicValue(item),topicValue(item))}<div><h2 class="drawer-title">${esc(item.name||item.inventoryName||item.inventoryType||item.type||"פריט אינוונטר")}</h2><div class="drawer-sub">${esc(topicValue(item))}</div></div></div>
 
 
             <div class="detail-grid">
-
-                ${detail(
-                    "סוג",
-                    item.type
-                )}
-
-                ${detail(
-                    "יצרן",
-                    item.manufacturer
-                )}
-
-                ${detail(
-                    "מצב",
-                    item.condition
-                )}
-
-                ${detail(
-                    "כמות",
-                    item.quantity
-                )}
-
-                ${detail(
-                    "מיקום",
-                    item.location
-                )}
-
-                ${detail(
-                    "שנת התקנה",
-                    item.installationYear
-                )}
-
-                ${detail(
-                    "מספר יצרן",
-                    item.manufacturerSerial
-                )}
-
-                ${detail(
-                    "מספר צ׳",
-                    item.militaryNumber
-                )}
-
-                ${detail(
-                    "עלות",
-                    item.cost
-                )}
-
-                ${detail(
-                    "מבנה",
-                    item.buildingName
-                )}
-
-                ${detail(
-                    "קומה",
-                    item.floorName
-                )}
-
-                ${detail(
-                    "חדר",
-                    item.roomName
-                )}
-
+                ${detail("סוג",item.inventoryType||item.type)}
+                ${detail("כשירות",item.readiness||item.status||item.condition)}
+                ${detail("קטגוריית כשירות",item.readinessCategory)}
+                ${detail("תת קטגוריה",item.readinessSubCategory)}
+                ${detail("סטטוס ביקורת",item.inspectionStatus)}
+                ${detail("ביקורת אחרונה",displayDate(item.lastReviewDate||item.lastReview))}
+                ${detail("ביקורת הבאה",displayDate(item.nextReviewDate||item.nextReview))}
+                ${detail("יצרן",item.manufacturer)}
+                ${detail("כמות",item.quantity)}
+                ${detail("מיקום",item.location)}
+                ${detail("שנת התקנה",item.installationYear)}
+                ${detail("מספר יצרן",item.manufacturerSerial)}
+                ${detail("מספר צ׳",item.militaryNumber)}
+                ${detail("עלות יחידה",item.unitCost?moneyShort(item.unitCost):"")}
+                ${detail("שווי כולל",item.totalCost?moneyShort(item.totalCost):"")}
+                ${detail("עלות אחזקה שנתית",item.annualMaintenanceCost?moneyShort(item.annualMaintenanceCost):"")}
+                ${detail("מבנה",item.buildingName)}
+                ${detail("קומה",item.floorName)}
+                ${detail("חדר",item.roomName)}
+                ${detail("תיאור",item.description||item.systemDescription||item.buildingDescription)}
             </div>
 
         </aside>
@@ -4345,121 +4422,56 @@ function openInventoryDrawer(item){
    ========================================================= */
 
 function renderIssues(){
-
-    state.screen =
-        "issues";
-
-
-    const issues =
-        arr(
-            getCache().issues
-        );
-
+    state.screen="issues";
+    const issues=arr(getCache().issues);
     const openIssues=issues.filter(issue=>!isClosedIssue(issue));
     const now=Date.now();
     const overdueIssues=openIssues.filter(issue=>{
         const due=itemDate(issue,["targetTs","targetDate","dueTs","dueDate","slaTs","slaDate"]);
         return due!==null&&due<now;
     }).length;
-    const issueSubjects=new Set(issues.map(issue=>issue.issueType||issue.type||issue.subjectName||"").filter(Boolean)).size;
-
-
-    renderShell(`
-
-        ${
-            hero(
-                "issues",
-                "תקלות",
-                state.site.name,
-                `
-                    <div class="issue-line">
-                    </div>
-                `
-            )
-        }
-
-        <section class="kpis">
-            ${kpiStatic("תקלות פתוחות",openIssues.length)}
-            ${kpiStatic("תקלות סגורות",issues.length-openIssues.length)}
-            ${kpiStatic("עברו מועד יעד",overdueIssues)}
-            ${kpiStatic("נושאים",issueSubjects)}
-        </section>
-
-
-        <section class="panel">
-
-            <div class="panel-head">
-
-                <div>
-
-                    <div class="panel-title">
-                        תקלות המחנה
-                    </div>
-
-                    <div class="panel-sub">
-
-                        ${issues.length}
-                        רשומות · לחץ לפרטים
-
-                    </div>
-
-                </div>
-
+    const issueSubjects=new Set(issues.map(topicValue).filter(Boolean)).size;
+    const openBySubject=groupDistribution(openIssues,topicValue);
+    renderShell(`<div class="entity-page issues-page">
+        ${hero("issues","תקלות",state.site.name,`<div class="issue-line"></div>`)}
+        <section class="entity-dashboard issue-dashboard">
+            <div class="kpis compact-kpis">
+                ${kpiStatic("תקלות פתוחות",openIssues.length)}
+                ${kpiStatic("תקלות סגורות",issues.length-openIssues.length)}
+                ${kpiStatic("עברו מועד יעד",overdueIssues)}
+                ${kpiStatic("נושאים",issueSubjects)}
             </div>
-
-
-            ${recordsTable(
-                [
-                    "תקלה",
-                    "מבנה",
-                    "חדר",
-                    "סטטוס",
-                    "תאריך"
-                ],
-
-                issues.map(
-                    issue => ({
-
-                        id:
-                            issue.id,
-
-                        values:[
-                            issue.issueType ||
-                            issue.type ||
-                            issue.description ||
-                            "תקלה",
-
-                            issue.buildingName ||
-                            "",
-
-                            issue.roomName ||
-                            "",
-
-                            issue.status ||
-                            "",
-
-                            issue.openDate ||
-                            ""
-                        ],
-
-                        raw:
-                            issue
-                    })
-                ),
-
-                "issue"
-            )}
-
+            ${pieWidget("תקלות פתוחות לפי נושא","חלוקת מוקדי הטיפול הפעילים",openBySubject)}
         </section>
-
-    `);
-
-
-    bindRecordRows(
-        issues,
-        "issue"
-    );
-
+        ${entityFilterBar("issueFilters",{
+            search:"תיאור, מספר פנייה או ציוד",
+            selects:[
+                {key:"subject",label:"נושא",values:issues.map(topicValue)},
+                {key:"building",label:"מבנה",values:issues.map(x=>x.buildingName)},
+                {key:"status",label:"סטטוס",values:issues.map(x=>x.status)},
+                {key:"priority",label:"דחיפות",values:issues.map(x=>x.priority)}
+            ]
+        })}
+        <section class="panel">
+            <div class="panel-head"><div><div class="panel-title">תקלות המחנה</div><div class="panel-sub">${issues.length} רשומות · לחץ לפרטים</div></div></div>
+            ${recordsTable(["נושא","תיאור","מיקום","דחיפות","סוג","סטטוס","נפתחה","עלות"],issues.map(issue=>{
+                const subject=topicValue(issue);
+                const status=issue.status||"לא הוגדר";
+                return {id:issue.id,search:[subject,issue.description,issue.requestNumber,issue.equipmentNumber,issue.buildingName,issue.roomName,status].join(" "),filter:{subject,building:issue.buildingName,status,priority:issue.priority},values:[
+                    htmlCell(`<span class="table-topic">${topicIcon(subject,subject)}<b>${esc(subject)}</b></span>`),
+                    issue.description||issue.issueType||"—",
+                    [issue.buildingName,issue.floorName,issue.roomName].filter(Boolean).join(" · ")||"—",
+                    issue.priority||issue.outageLevel||"—",
+                    issue.issueKind||issue.classification||"—",
+                    htmlCell(statusBadge(status)),
+                    displayDate(issue.createdDate||issue.createdAt||issue.openDate),
+                    issue.totalCost?moneyShort(issue.totalCost):"—"
+                ]};
+            }),"issue")}
+        </section>
+    </div>`);
+    bindRecordRows(issues,"issue");
+    bindEntityFilters("issueFilters");
 }
 
 
@@ -4597,16 +4609,9 @@ function renderTreatments(){
    ========================================================= */
 
 function renderReviews(){
-
-    state.screen =
-        "reviews";
-
-
-    const items =
-        arr(
-            getCache().reviews
-        );
-
+    state.screen="reviews";
+    const items=arr(getCache().reviews);
+    const inventory=arr(getCache().inventory);
     const reviewYearStart=new Date(new Date().getFullYear(),0,1).getTime();
     const reviewNextYear=new Date(new Date().getFullYear()+1,0,1).getTime();
     const reviewsThisYear=items.filter(item=>{
@@ -4617,101 +4622,48 @@ function renderReviews(){
     const reviewObjects=new Set(items.map(item=>item.inventoryName||item.floorName||item.buildingName||"").filter(Boolean)).size;
 
 
-    renderShell(`
-
-        ${
-            hero(
-                "reviews",
-                "ביקורות",
-                state.site.name,
-                `
-                    <div class="scan-plan">
-                    </div>
-                `
-            )
-        }
-
-        <section class="kpis">
-            ${kpiStatic("כל הביקורות",items.length)}
-            ${kpiStatic("ביקורות השנה",reviewsThisYear)}
-            ${kpiStatic("ממצאים",findingCount)}
-            ${kpiStatic("אובייקטים שנבדקו",reviewObjects)}
+    const byBuilding=groupDistribution(items,item=>item.buildingName||"ללא מבנה");
+    const byType=groupDistribution(items,item=>item.type||item.subType||"לא הוגדר");
+    const nextFor=item=>{
+        const linked=inventory.find(inv=>String(inv.id||inv.inventoryId)===String(item.inventoryId||""));
+        return item.nextReviewDate||item.nextReview||linked?.nextReviewDate||linked?.nextReview||"";
+    };
+    renderShell(`<div class="entity-page reviews-page">
+        ${hero("reviews","ביקורות",state.site.name,`<div class="scan-plan"></div>`)}
+        <section class="kpis compact-kpis">
+            ${kpiStatic("כל הביקורות",items.length)}${kpiStatic("ביקורות השנה",reviewsThisYear)}${kpiStatic("ממצאים",findingCount)}${kpiStatic("אובייקטים שנבדקו",reviewObjects)}
         </section>
-
-
+        <section class="entity-dashboard two-columns">
+            ${pieWidget("ביקורות לפי מבנה","היקף הביקורות בכל מבנה",byBuilding)}
+            ${segmentedBarWidget("סוגי ביקורות","חלוקה לפי סוג ותת־סוג",byType)}
+        </section>
+        ${entityFilterBar("reviewFilters",{
+            search:"אובייקט, מדווח או ממצא",
+            selects:[
+                {key:"building",label:"מבנה",values:items.map(x=>x.buildingName)},
+                {key:"type",label:"סוג ביקורת",values:items.map(x=>x.type||x.subType)},
+                {key:"status",label:"סטטוס",values:items.map(x=>x.status)}
+            ]
+        })}
         <section class="panel">
-
-            <div class="panel-head">
-
-                <div>
-
-                    <div class="panel-title">
-                        ביקורות וממצאים
-                    </div>
-
-                    <div class="panel-sub">
-
-                        ${items.length}
-                        ביקורות
-
-                    </div>
-
-                </div>
-
-            </div>
-
-
-            ${recordsTable(
-                [
-                    "סוג",
-                    "אובייקט",
-                    "תאריך",
-                    "ממצאים",
-                    "סטטוס"
-                ],
-
-                items.map(
-                    item => ({
-
-                        id:item.id,
-
-                        values:[
-                            item.type ||
-                            item.subType ||
-                            "",
-
-                            item.inventoryName ||
-                            item.floorName ||
-                            item.buildingName ||
-                            "",
-
-                            item.date ||
-                            "",
-
-                            item.findingsCount ||
-                            0,
-
-                            item.status ||
-                            ""
-                        ],
-
-                        raw:item
-                    })
-                ),
-
-                "review"
-            )}
-
+            <div class="panel-head"><div><div class="panel-title">ביקורות וממצאים</div><div class="panel-sub">${items.length} ביקורות · סטטוס ותאריכים</div></div></div>
+            ${recordsTable(["סוג","אובייקט","מבנה","תאריך ביקורת","ביקורת הבאה","ממצאים","סטטוס"],items.map(item=>{
+                const type=item.type||item.subType||"ביקורת";
+                const status=item.status||"לא הוגדר";
+                return {id:item.id,search:[type,item.inventoryName,item.buildingName,item.floorName,item.appReporterName,item.systemReporterName,status].join(" "),filter:{building:item.buildingName,type,status},values:[
+                    htmlCell(`<span class="table-topic">${topicIcon(type,type)}<b>${esc(type)}</b></span>`),
+                    item.inventoryName||item.floorName||item.buildingName||"—",
+                    item.buildingName||"—",
+                    displayDate(item.date),
+                    displayDate(nextFor(item))||"לא נקבעה",
+                    item.findingsCount||0,
+                    htmlCell(statusBadge(status))
+                ]};
+            }),"review")}
         </section>
-
-    `);
-
-
-    bindRecordRows(
-        items,
-        "review"
-    );
-
+    </div>`);
+    bindRecordRows(items,"review");
+    bindEntityFilters("reviewFilters");
 }
 
 
@@ -4720,94 +4672,59 @@ function renderReviews(){
    ========================================================= */
 
 function renderMaintenance(){
-
-    state.screen =
-        "maintenance";
-
-
-    const contracts =
-        arr(
-            state.site.contracts
-        );
-
-
-    renderShell(`
-
-        ${
-            hero(
-                "maintenance",
-                "מענה אחזקה",
-                state.site.name,
-                inventoryHeroVisual()
-            )
-        }
-
-
-        <section class="inventory-grid">
-
-            ${
-                contracts.map(
-                    contract => `
-
-                        <article
-                            class="
-                                inventory-card
-                                ${
-                                    serviceClass(
-                                        contract.label
-                                    )
-                                }
-                            ">
-
-
-                            <span class="inventory-subject">
-
-                                ${esc(
-                                    contract.label
-                                )}
-
-                            </span>
-
-
-                            <div class="card-title">
-
-                                ${
-                                    contract.serviceType
-                                        ? esc(
-                                            contract.serviceType
-                                        )
-                                        : "לא הוגדר מענה"
-                                }
-
-                            </div>
-
-
-                            <div class="card-meta">
-
-                                ${
-                                    contract.sourceName
-                                        ? `
-                                            <span>
-                                                ${esc(
-                                                    contract.sourceName
-                                                )}
-                                            </span>
-                                        `
-                                        : ""
-                                }
-
-                            </div>
-
-                        </article>
-
-                    `
-                ).join("")
-            }
-
+    state.screen="maintenance";
+    const cache=getCache();
+    const details=arr(cache.budgetDetails);
+    const withdrawals=arr(cache.withdrawals);
+    const paka=arr(cache.paka);
+    const liveContracts=arr(cache.contracts);
+    const sameContract=(contract,row)=>{
+        const sourceId=String(contract.sourceId||"");
+        const sourceName=normalize(contract.sourceName);
+        return (sourceId&&[row.contractId,row.workFileId,row.budgetDetailId].some(value=>String(value||"")===sourceId)) ||
+            (sourceName&&[row.contractName,row.contractTitle,row.workFileName,row.orderNumber].some(value=>normalize(value)===sourceName));
+    };
+    const contracts=arr(state.site.contracts).map(contract=>{
+        const direct=liveContracts.find(row=>String(row.id)===String(contract.sourceId||"")) || liveContracts.find(row=>normalize(row.subjectName)===normalize(contract.label));
+        const linkedBudget=details.filter(row=>sameContract(contract,row));
+        const linkedWithdrawals=withdrawals.filter(row=>sameContract(contract,row));
+        const linkedPaka=paka.filter(row=>sameContract(contract,row));
+        const expiryCandidates=linkedBudget.map(row=>itemDate(row,["contractEndTs","contractEndDate"])).filter(Boolean);
+        const expiryTs=itemDate(direct,["endTs","endDate"])||(expiryCandidates.length?Math.max(...expiryCandidates):null);
+        const calculatedRemaining=linkedBudget.reduce((sum,row)=>sum+numberOrZero(row.amount),0)-linkedWithdrawals.reduce((sum,row)=>sum+numberOrZero(row.amount),0);
+        const remaining=direct?.balance!==null&&direct?.balance!==undefined?numberOrZero(direct.balance):calculatedRemaining;
+        const days=expiryTs?Math.ceil((expiryTs-Date.now())/86400000):null;
+        const status=direct?.status||(!contract.serviceType?"לא הוגדר מענה":days!==null&&days<0?"פקע":days!==null&&days<=90?"לקראת פקיעה":"בתוקף");
+        return {...contract,id:contract.key,direct,serviceType:direct?.responseType||contract.serviceType,contractorName:direct?.contractorName||"",linkedBudget,linkedWithdrawals,linkedPaka,expiryTs,remaining,status};
+    });
+    renderShell(`<div class="entity-page maintenance-page">
+        ${hero("maintenance","מענה אחזקה",state.site.name,inventoryHeroVisual())}
+        ${entityFilterBar("maintenanceFilters",{
+            search:"נושא, חוזה, תיק עבודה או פק״ע",
+            selects:[
+                {key:"response",label:"סוג מענה",values:contracts.map(x=>x.serviceType)},
+                {key:"status",label:"תוקף",values:contracts.map(x=>x.status)}
+            ]
+        })}
+        <section class="panel compact-maintenance-panel">
+            <div class="panel-head"><div><div class="panel-title">כיסוי אחזקה לפי נושא</div><div class="panel-sub">חוזים, תיקי עבודה ופק״עות מקושרות · לחץ לפרטים</div></div></div>
+            <div class="maintenance-grid">
+                ${contracts.map(contract=>`<article class="maintenance-card ${serviceClass(contract.label)}" data-record-type="maintenance" data-record-id="${esc(contract.key)}" ${filterAttrs({response:contract.serviceType,status:contract.status},[contract.label,contract.serviceType,contract.sourceName,...contract.linkedPaka.map(x=>x.pakaNumber||x.subjectName)].join(" "))}>
+                    <div class="maintenance-icon">${topicIcon(contract.label,contract.label)}</div>
+                    <div class="maintenance-copy"><span>${esc(contract.label)}</span><strong>${esc(contract.serviceType||"לא הוגדר מענה")}</strong><small>${esc(contract.sourceName||"אין מקור מקושר")}</small></div>
+                    <div class="maintenance-facts">
+                        ${contract.expiryTs?`<span><b>תוקף</b>${esc(displayDate(contract.expiryTs))}</span>`:""}
+                        ${contract.sourceType==="contract"&&contract.linkedBudget.length?`<span><b>יתרה</b>${esc(moneyShort(contract.remaining))}</span>`:""}
+                        ${contract.direct?.utilization!==null&&contract.direct?.utilization!==undefined?`<span><b>ניצול</b>${esc(contract.direct.utilization)}%</span>`:""}
+                        ${contract.linkedPaka.length?`<span><b>פק״עות</b>${contract.linkedPaka.length}</span>`:""}
+                    </div>
+                    ${statusBadge(contract.status)}
+                </article>`).join("")}
+            </div>
         </section>
-
-    `);
-
+    </div>`);
+    bindRecordRows(contracts,"maintenance");
+    bindEntityFilters("maintenanceFilters");
 }
 
 
@@ -4902,16 +4819,15 @@ function recordsTable(
                                     data-record-type="${type}"
                                     data-record-id="${esc(
                                         row.id
-                                    )}">
+                                    )}"
+                                    ${row.filter||row.search ? filterAttrs(row.filter||{},row.search||row.values.map(value=>typeof value==="object"?"":value).join(" ")) : ""}>
 
                                     ${
                                         row.values.map(
                                             value => `
 
                                                 <td>
-                                                    ${esc(
-                                                        value
-                                                    )}
+                                                    ${value&&typeof value==="object"&&Object.prototype.hasOwnProperty.call(value,"html")?value.html:esc(value)}
                                                 </td>
 
                                             `
@@ -4958,7 +4874,7 @@ function bindRecordRows(
                             records.find(
                                 item =>
                                     String(
-                                        item.id
+                                        item.id ?? item.key
                                     ) ===
                                     String(
                                         row.dataset.recordId
@@ -4983,110 +4899,39 @@ function openGenericDrawer(
     record,
     type
 ){
-
-    if(!record)
-        return;
-
-
-    const labels = {
-
-        issue:"תקלה",
-        treatment:"טיפול",
-        review:"ביקורת"
-
+    if(!record)return;
+    const labels={issue:"תקלה",treatment:"טיפול",review:"ביקורת",project:"פרויקט",paka:"פקודת עבודה",budgetDetail:"פירוט תקציבי",withdrawal:"הוצאה",milestone:"אבן דרך",maintenance:"מענה אחזקה"};
+    const configs={
+        issue:[
+            ["נושא",topicValue(record)],["סוג תקלה",record.issueType||record.type],["תת־סוג",record.subType],
+            ["סטטוס",record.status],["תיאור",record.description],["סוג רשומה",record.issueKind||record.classification],
+            ["דחיפות",record.priority],["רמת השבתה",record.outageLevel],["מבנה",record.buildingName],["קומה",record.floorName],["חדר",record.roomName],
+            ["סוג ציוד",record.equipmentType],["מספר ציוד",record.equipmentNumber],["תאריך פתיחה",displayDate(record.createdDate||record.createdAt||record.openDate)],
+            ["מועד יעד",displayDate(record.targetDate||record.dueDate||record.slaDate)],["עלות כוללת",record.totalCost?moneyShort(record.totalCost):""],["עלות תיקון מוערכת",record.unitRepairCost?moneyShort(record.unitRepairCost):""]
+        ],
+        treatment:[["טיפול",record.treatmentName||record.planName||record.name],["נושא",record.subjectName],["אינוונטר",record.inventoryName],["סטטוס",record.status],["תאריך יעד",displayDate(record.targetDate)],["סיום בפועל",displayDate(record.actualEndDate)],["מבנה",record.buildingName],["חדר",record.roomName]],
+        review:[["סוג ביקורת",record.type],["תת־סוג",record.subType],["סטטוס",record.status],["תאריך ביקורת",displayDate(record.date)],["מבנה",record.buildingName],["קומה",record.floorName],["אינוונטר",record.inventoryName],["מספר ממצאים",record.findingsCount],["מדווח",record.appReporterName||record.systemReporterName],["סיבת דחייה",record.rejectionReason]],
+        project:[["שם הפרויקט",record.name||record.projectName],["מנהל פרויקט",record.projectManagerName],["קבלן",record.contractorName],["תאריך התחלה",displayDate(record.startDate)],["סיום משוער",displayDate(record.estimatedEndDate||record.endDate)],["סטטוס",record.status],["נושא",record.subjectName],["תיאור",record.description]],
+        paka:[["פקודת עבודה",record.pakaNumber||record.name],["פרויקט",record.projectName],["נושא",record.subjectName],["סטטוס",record.status],["אחוז ביצוע",record.progress],["מנהל פרויקט",record.projectManagerName],["קבלן",record.contractorName],["חוזה",record.contractName],["מבנה",record.buildingName],["קומה",record.floorName],["התחלה מתוכננת",displayDate(record.plannedStartDate)],["סיום מתוכנן",displayDate(record.plannedEndDate)],["התחלה בפועל",displayDate(record.actualStartDate)],["סיום בפועל",displayDate(record.actualEndDate)],["תיאור",record.description]],
+        budgetDetail:[["פרויקט",record.projectName],["נושא",record.subjectName||record.requestName],["מקור תקציבי",record.budgetSourceName],["סכום",moneyShort(record.amount)],["סטטוס אישור",record.approvalStatus],["שיטת התקשרות",record.engagementMethod],["קבלן",record.contractorName],["חוזה",record.contractTitle||record.contractName],["מספר חוזה",record.contractNumber],["תוקף חוזה",displayDate(record.contractEndDate)],["גוף דורש",record.requestingBody],["שם בקשה",record.requestName],["תאריך רישום",displayDate(record.registrationDate)],["הערות",record.notes]],
+        withdrawal:[["פרויקט",record.projectName],["נושא",record.subjectName||record.description],["סכום",moneyShort(record.amount)],["סטטוס",record.status],["תאריך הזנה",displayDate(record.entryDate||record.createdDate)],["קבלן",record.contractorName],["מנהל פרויקט",record.projectManagerName],["חוזה",record.contractNumber],["אזור עבודה",record.workArea],["תיאור",record.description],["מספר חשבונית",record.invoiceNumber],["תאריך חשבונית",displayDate(record.invoiceDate)],["סכום חשבונית לפני מע״מ",record.invoiceAmountBeforeVat?moneyShort(record.invoiceAmountBeforeVat):""]],
+        milestone:[["אבן דרך",record.name],["סוג",record.type],["סטטוס",record.status],["תאריך יעד",displayDate(record.targetDate)],["תאריך בפועל",displayDate(record.actualDate)],["פקודת עבודה",record.pakaName],["תיק עבודה",record.workFileName]],
+        maintenance:[["נושא",record.label],["סוג מענה",record.serviceType||"לא הוגדר"],["מקור מקושר",record.sourceName],["סוג מקור",record.sourceType==="contract"?"חוזה":record.sourceType==="portfolio"?"תיק עבודה":""],["קבלן",record.contractorName],["סטטוס תוקף",record.status],["תחילת חוזה",displayDate(record.direct?.startDate)],["תאריך תוקף",displayDate(record.expiryTs)],["אחוז ניצול",record.direct?.utilization!==null&&record.direct?.utilization!==undefined?`${record.direct.utilization}%`:""],["במימוש",record.direct?.inRealization?moneyShort(record.direct.inRealization):""],["ערך יעד",record.direct?.targetValue?moneyShort(record.direct.targetValue):""],["יתרה",record.direct||record.linkedBudget?.length?moneyShort(record.remaining):""],["פירוטים תקציביים",record.linkedBudget?.length],["הוצאות",record.linkedWithdrawals?.length],["פקודות עבודה מקושרות",record.linkedPaka?.length],["פקודות עבודה",record.linkedPaka?.map(item=>item.pakaNumber||item.subjectName).filter(Boolean).join(" · ")]]
     };
-
-
-    const wrapper =
-        document.createElement(
-            "div"
-        );
-
-
-    wrapper.className =
-        "drawer-backdrop";
-
-
-    const entries =
-        Object.entries(
-            record
-        )
-        .filter(
-            ([key,value]) =>
-                value !== null &&
-                value !== "" &&
-                typeof value !==
-                    "object"
-        )
-        .slice(
-            0,
-            24
-        );
-
-
-    wrapper.innerHTML = `
-
-        <aside class="drawer">
-
-            <button class="drawer-close">
-                סגירה ×
-            </button>
-
-
-            <h2 class="drawer-title">
-
-                ${labels[type] || "פרטים"}
-
-            </h2>
-
-
-            <div class="detail-grid">
-
-                ${
-                    entries.map(
-                        ([key,value]) =>
-                            detail(
-                                key,
-                                value
-                            )
-                    ).join("")
-                }
-
-            </div>
-
-        </aside>
-
-    `;
-
-
-    document.body.appendChild(
-        wrapper
-    );
-
-
-    wrapper
-        .querySelector(
-            ".drawer-close"
-        )
-        .onclick =
-            () =>
-                wrapper.remove();
-
-
-    wrapper.onclick =
-        event => {
-
-            if(
-                event.target ===
-                wrapper
-            ){
-
-                wrapper.remove();
-
-            }
-
-        };
-
+    const fields=(configs[type]||[]).filter(([,value])=>value!==null&&value!==undefined&&String(value).trim()!=="");
+    const title=record.description||record.name||record.inventoryName||record.pakaNumber||record.projectName||record.label||labels[type]||"פרטים";
+    const topic=topicValue(record);
+    const wrapper=document.createElement("div");
+    wrapper.className="drawer-backdrop";
+    wrapper.innerHTML=`<aside class="drawer entity-drawer">
+        <div class="drawer-motif">${topicIconSvg(topic)}</div>
+        <button class="drawer-close">סגירה ×</button>
+        <div class="drawer-heading">${topicIcon(topic,topic)}<div><div class="drawer-sub">${esc(labels[type]||"פרטים")}</div><h2 class="drawer-title">${esc(title)}</h2></div></div>
+        <div class="detail-grid">${fields.map(([label,value])=>detail(label,value)).join("")||empty("אין פרטים נוספים להצגה")}</div>
+    </aside>`;
+    document.body.appendChild(wrapper);
+    wrapper.querySelector(".drawer-close").onclick=()=>wrapper.remove();
+    wrapper.onclick=event=>{if(event.target===wrapper)wrapper.remove();};
 }
 
 
@@ -5257,12 +5102,12 @@ Object.assign(ENTITY_CONFIG,{
     withdrawals:{entity:"e_97",siteField:"fld_1503.instance_id"}
 });
 
-["projects","paka","milestones","budgetDetails","withdrawals"].forEach(
+["projects","paka","milestones","budgetDetails","withdrawals","contracts"].forEach(
     source=>state.sourceStatus[source]="idle"
 );
 
 function siteCacheKey(siteId){
-    return "siteP.siteCache.v3.inventoryEntityName."+String(siteId||"");
+    return "siteP.siteCache.v4.entityDashboards."+String(siteId||"");
 }
 
 let siteCachePersistTimer=null;
@@ -5275,7 +5120,7 @@ function persistSiteCache(){
         if(!cache) return;
         try{
             sessionStorage.setItem(siteCacheKey(siteId),JSON.stringify({
-                version:"v3.inventoryEntityName",
+                version:"v4.entityDashboards",
                 savedAt:Date.now(),
                 cache,
                 sourceStatus:state.sourceStatus||{},
@@ -5294,7 +5139,7 @@ function hydrateSiteCache(siteId){
         const raw=sessionStorage.getItem(siteCacheKey(siteId));
         if(!raw) return null;
         const snap=JSON.parse(raw);
-        if(snap?.version!=="v3.inventoryEntityName") return null;
+        if(snap?.version!=="v4.entityDashboards") return null;
         if(snap?.sourceStatus){
             state.sourceStatus={
                 ...state.sourceStatus,
@@ -5320,11 +5165,11 @@ function getCache(){
         siteCache.set(state.site.id,hydrateSiteCache(state.site.id)||{
             buildings:null,floors:null,rooms:null,inventory:null,issues:null,
             reviews:null,treatments:null,projects:null,paka:null,milestones:null,
-            budgetDetails:null,withdrawals:null
+            budgetDetails:null,withdrawals:null,contracts:null
         });
     }
     const cache=siteCache.get(state.site.id);
-    ["projects","paka","milestones","budgetDetails","withdrawals"].forEach(
+    ["projects","paka","milestones","budgetDetails","withdrawals","contracts"].forEach(
         source=>{if(!(source in cache)) cache[source]=null;}
     );
     return cache;
@@ -5693,13 +5538,15 @@ function timelineWindow(){const n=new Date();return{start:addMonths(monthStart(n
 function timelinePct(t,a,b){return 100-Math.max(0,Math.min(100,(t-a)/(b-a)*100))}
 function timelineReady(){return["projects","paka","milestones","treatments","reviews","issues"].every(x=>["loaded","error"].includes(sourceStatus(x)))}
 
-function siteTimelinePanel(){
+function siteTimelinePanel(withFilters=false){
     if(!timelineReady())return `<section class="panel timeline-panel"><div class="panel-head"><div><div class="panel-title">תכנית פעילות המחנה</div><div class="panel-sub">פרויקטים · פק״עות · אבני דרך · טיפולים · ביקורות · תקלות</div></div></div><div class="timeline-empty">טוען את ציר הפעילות…<div class="loader-line"></div></div></section>`;
     const w=timelineWindow(),data=timelineData().filter(x=>x.end>=w.start&&x.start<=w.end).sort((a,b)=>a.start-b.start);
     const months=[];for(let d=new Date(w.start);d.getTime()<w.end;d=addMonths(d,1))months.push(new Date(d));
     const today=timelinePct(Date.now(),w.start,w.end);
+    const typeLabel={project:"פרויקט",paka:"פקודת עבודה",treatment:"טיפול",milestone:"אבן דרך",review:"ביקורת",issue:"תקלה"};
     return `<section class="panel timeline-panel">
       <div class="panel-head"><div><div class="panel-title">תכנית פעילות המחנה</div><div class="panel-sub">3 חודשים אחורה · היום · 9 חודשים קדימה</div></div><span class="header-chip">${data.length} פריטים בטווח</span></div>
+      ${withFilters?entityFilterBar("scheduleFilters",{search:"שם פעילות, פרויקט או סטטוס",selects:[{key:"type",label:"סוג פעילות",values:data.map(x=>typeLabel[x.type])},{key:"status",label:"סטטוס",values:data.map(x=>x.raw?.status)}]}):""}
       <div class="timeline-wrap"><div class="timeline">
         <div class="timeline-head"><div class="timeline-label">פעילות</div><div class="timeline-track">
           ${months.map(m=>`<span class="timeline-month" style="left:${timelinePct(m.getTime(),w.start,w.end)}%">${esc(m.toLocaleDateString("he-IL",{month:"short",year:"2-digit"}))}</span>`).join("")}
@@ -5709,7 +5556,7 @@ function siteTimelinePanel(){
             const p1=timelinePct(Math.max(x.start,w.start),w.start,w.end),p2=timelinePct(Math.min(Math.max(x.end,x.start),w.end),w.start,w.end);
             const l=Math.min(p1,p2),width=Math.max(.55,Math.abs(p2-p1));
             const point=x.type==="milestone"||x.type==="review";
-            return `<div class="timeline-row"><div class="timeline-label"><strong>${esc(x.label)}</strong><br>${esc({project:"פרויקט",paka:"פק״ע",treatment:"טיפול",milestone:"אבן דרך",review:"ביקורת",issue:"תקלה"}[x.type])}</div><div class="timeline-track"><span class="timeline-today" style="left:${today}%"></span>${point?`<span class="timeline-point ${x.type}" style="left:${p1}%" data-timeline-index="${i}"></span>`:`<span class="timeline-bar ${x.type}" style="left:${l}%;width:${width}%" data-timeline-index="${i}">${esc(x.label)}</span>`}</div></div>`;
+            return `<div class="timeline-row" ${withFilters?filterAttrs({type:typeLabel[x.type],status:x.raw?.status},[x.label,typeLabel[x.type],x.raw?.status,x.raw?.projectName,x.raw?.subjectName].join(" ")):""}><div class="timeline-label"><span class="timeline-topic-icon">${topicIcon(x.raw?.subjectName||typeLabel[x.type],typeLabel[x.type])}</span><strong>${esc(x.label)}</strong><br>${esc(typeLabel[x.type])}</div><div class="timeline-track"><span class="timeline-today" style="left:${today}%"></span>${point?`<span class="timeline-point ${x.type}" style="left:${p1}%" data-timeline-index="${i}"></span>`:`<span class="timeline-bar ${x.type}" style="left:${l}%;width:${width}%" data-timeline-index="${i}">${esc(x.label)}</span>`}</div></div>`;
         }).join("")||`<div class="timeline-empty">אין פעילויות בטווח הזמן הנוכחי</div>`}
         <div class="timeline-legend"><span><i class="legend-dot legend-project"></i>פרויקט</span><span><i class="legend-dot legend-paka"></i>פק״ע</span><span><i class="legend-dot legend-milestone"></i>אבן דרך</span><span><i class="legend-dot legend-treatment"></i>טיפול</span><span><i class="legend-dot legend-review"></i>ביקורת</span><span><i class="legend-dot legend-issue"></i>תקלה</span></div>
       </div></div>
@@ -5832,7 +5679,8 @@ function pulseFactIcon(type){
       expense:`<path d="M7 3h10v18l-2-1.5L12 21l-3-1.5L7 21V3Zm3 5h4m-4 4h4m-4 4h3"/>`,
       balance:`<path d="M4 7h16M12 4v16M7 7l-3 6h6L7 7Zm10 0-3 6h6l-3-6Z"/>`,
       calendar:`<path d="M5 5h14v15H5zM8 3v4m8-4v4M5 9h14m-10 4h2m3 0h2m-7 3h2"/>`,
-      overdue:`<circle cx="12" cy="12" r="8"/><path d="M12 7v6l4 2"/>`
+      overdue:`<circle cx="12" cy="12" r="8"/><path d="M12 7v6l4 2"/>`,
+      settings:`<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6 1.7 1.7 0 0 0 10 3V2.8h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z"/>`
     };
     return `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icons[type]||icons.chart}</svg>`;
 }
@@ -6692,10 +6540,11 @@ function renderSiteSchedule(){
     renderShell(`
       ${hero("site",`לוח זמנים - ${state.site.name}`,"פרויקטים · פק״עות · אבני דרך · טיפולים · ביקורות · תקלות")}
       <div class="site-command schedule-screen">
-        ${siteTimelinePanel()}
+        ${siteTimelinePanel(true)}
       </div>
     `);
     bindTimelineClicks();
+    bindEntityFilters("scheduleFilters");
 }
 
 
@@ -6740,7 +6589,7 @@ function loadCoreSite(){
     loadSiteSource("buildings")
       .catch(error=>console.error("[SITEP DEBUG] CARD LOAD ERROR buildings",error))
       .finally(()=>{
-        ["floors","rooms","inventory","projects","milestones","budgetDetails","withdrawals","paka","reviews","treatments","issues"]
+        ["floors","rooms","inventory","projects","milestones","budgetDetails","withdrawals","paka","reviews","treatments","issues","contracts"]
           .forEach(source=>loadSiteSource(source).catch(error=>console.error("[SITEP DEBUG] CARD LOAD ERROR "+source,error)));
       });
 }
@@ -6751,17 +6600,69 @@ function renderProjects(){
     bindRecordRows(items,"project");
 }
 function renderPaka(){
-    state.screen="paka";const items=arr(getCache().paka);
-    renderShell(`${hero("treatments","פק״עות",state.site.name,inventoryHeroVisual())}<section class="panel"><div class="panel-head"><div><div class="panel-title">פקודות עבודה</div><div class="panel-sub">${items.length} פק״עות</div></div></div>${recordsTable(["פק״ע","פרויקט","התחלה","סיום","סטטוס","ביצוע"],items.map(x=>({id:x.id,values:[x.pakaNumber||x.name||"",x.projectName||"",x.plannedStartDate||"",x.plannedEndDate||"",x.status||"",x.progress||""]})),"paka")}</section>`);
+    state.screen="paka";
+    const items=arr(getCache().paka);
+    renderShell(`<div class="entity-page paka-page">
+        ${hero("treatments","פקודות עבודה",state.site.name,inventoryHeroVisual())}
+        ${entityFilterBar("pakaFilters",{search:"פקודה, פרויקט או תיאור",selects:[
+            {key:"status",label:"סטטוס",values:items.map(x=>x.status)},
+            {key:"subject",label:"נושא",values:items.map(x=>x.subjectName)},
+            {key:"manager",label:"מנהל פרויקט",values:items.map(x=>x.projectManagerName)},
+            {key:"contractor",label:"קבלן",values:items.map(x=>x.contractorName)}
+        ]})}
+        <section class="panel"><div class="panel-head"><div><div class="panel-title">פקודות עבודה</div><div class="panel-sub">${items.length} פקודות · לחץ לפרטים</div></div></div>
+        ${recordsTable(["פקודה","פרויקט","נושא","מנהל פרויקט","קבלן","התחלה","סיום","סטטוס","ביצוע"],items.map(item=>{
+            const status=item.status||"לא הוגדר";
+            return {id:item.id,search:[item.pakaNumber,item.projectName,item.subjectName,item.projectManagerName,item.contractorName,item.description,status].join(" "),filter:{status,subject:item.subjectName,manager:item.projectManagerName,contractor:item.contractorName},values:[
+                htmlCell(`<span class="table-topic">${topicIcon(item.subjectName||"עבודה",item.subjectName)}<b>${esc(item.pakaNumber||item.name||"פקודה")}</b></span>`),
+                item.projectName||"—",item.subjectName||"—",item.projectManagerName||"—",item.contractorName||"—",
+                displayDate(item.plannedStartDate),displayDate(item.plannedEndDate),htmlCell(statusBadge(status)),item.progress?`${esc(item.progress)}${String(item.progress).includes("%")?"":"%"}`:"—"
+            ]};
+        }),"paka")}</section>
+    </div>`);
     bindRecordRows(items,"paka");
+    bindEntityFilters("pakaFilters");
 }
 function renderBudget(){
-    state.screen="budget";const d=arr(getCache().budgetDetails),w=arr(getCache().withdrawals),t=budgetTotals()||{approved:0,drawn:0,remaining:0};
-    renderShell(`${hero("maintenance","תקציב וביצוע",state.site.name,inventoryHeroVisual())}
-      <section class="kpis">${kpiStatic("פירוט תקציבי",moneyShort(t.approved))}${kpiStatic("הוצאות",moneyShort(t.drawn))}${kpiStatic("יתרה",moneyShort(t.remaining))}${kpiStatic("מספר הוצאות",w.length)}</section>
-      <section class="panel" style="margin-bottom:10px"><div class="panel-head"><div><div class="panel-title">פירוט תקציבי</div><div class="panel-sub">${d.length} רשומות</div></div></div>${recordsTable(["פרויקט","נושא","סכום","סטטוס","פק״ע"],d.map(x=>({id:x.id,values:[x.projectName||"",x.subjectName||x.requestName||"",moneyShort(x.amount),x.approvalStatus||"",x.pakaNumber||""]})),"budgetDetail")}</section>
-      <section class="panel"><div class="panel-head"><div><div class="panel-title">הוצאות</div><div class="panel-sub">${w.length} הוצאות</div></div></div>${recordsTable(["פרויקט","סכום","תאריך","סטטוס","פק״ע"],w.map(x=>({id:x.id,values:[x.projectName||"",moneyShort(x.amount),x.entryDate||x.createdDate||"",x.status||"",x.pakaNumber||""]})),"withdrawal")}</section>`);
+    state.screen="budget";
+    const d=arr(getCache().budgetDetails),w=arr(getCache().withdrawals),t=budgetTotals()||{approved:0,drawn:0,remaining:0};
+    const projectSpend=groupDistribution(w,x=>x.projectName||"ללא פרויקט",x=>numberOrZero(x.amount));
+    const sourceBudget=groupDistribution(d,x=>x.budgetSourceName||x.engagementMethod||"מקור לא הוגדר",x=>numberOrZero(x.amount));
+    const monthSpend=groupDistribution(w,x=>{const ts=itemDate(x,["entryTs","entryDate","createdTs","createdDate"]);return ts?new Date(ts).toLocaleDateString("he-IL",{month:"short",year:"numeric"}):"ללא תאריך";},x=>numberOrZero(x.amount));
+    const recordTimestamp=row=>itemDate(row,["registrationTs","registrationDate","entryTs","entryDate","createdTs","createdDate"]);
+    const timeFilter=row=>{const ts=recordTimestamp(row);return ts?String(new Date(ts).getFullYear()):"";};
+    const monthFilter=row=>{const ts=recordTimestamp(row);return ts?new Date(ts).toLocaleDateString("he-IL",{month:"long",year:"numeric"}):"";};
+    const budgetFilters={search:"פרויקט, נושא, קבלן או חוזה",selects:[
+        {key:"project",label:"פרויקט",values:[...d,...w].map(x=>x.projectName)},
+        {key:"source",label:"מקור / שיטה",values:[...d.map(x=>x.budgetSourceName||x.engagementMethod),...w.map(x=>x.subjectName)]},
+        {key:"year",label:"שנה",values:[...d,...w].map(timeFilter)},
+        {key:"month",label:"חודש",values:[...d,...w].map(monthFilter)}
+    ]};
+    renderShell(`<div class="entity-page budget-page">
+        ${hero("maintenance","תקציב וביצוע",state.site.name,inventoryHeroVisual())}
+        <section class="kpis compact-kpis">${kpiStatic("תקציב",moneyShort(t.approved))}${kpiStatic("הוצאות",moneyShort(t.drawn))}${kpiStatic("יתרה",moneyShort(t.remaining))}${kpiStatic("רשומות הוצאה",w.length)}</section>
+        <section class="entity-dashboard budget-dashboard">
+            ${pieWidget("הוצאות לפי פרויקט","חלוקת ההוצאה בפועל",projectSpend)}
+            ${segmentedBarWidget("תקציב לפי מקור","מקורות התקציב וההתקשרות",sourceBudget)}
+            ${segmentedBarWidget("הוצאות לפי חודש","מגמת הוצאות חודשית",monthSpend)}
+        </section>
+        ${entityFilterBar("budgetFilters",budgetFilters)}
+        <section class="panel budget-records-panel">
+            <div class="budget-tabs" role="tablist"><button type="button" class="active" data-budget-tab="details">פירוט תקציבי <b>${d.length}</b></button><button type="button" data-budget-tab="withdrawals">הוצאות <b>${w.length}</b></button></div>
+            <div data-budget-panel="details">
+                ${recordsTable(["פרויקט","נושא","מקור","קבלן","סכום","סטטוס","תוקף חוזה"],d.map(item=>({id:item.id,search:[item.projectName,item.subjectName,item.requestName,item.budgetSourceName,item.engagementMethod,item.contractorName,item.contractTitle,item.approvalStatus].join(" "),filter:{project:item.projectName,source:item.budgetSourceName||item.engagementMethod,year:timeFilter(item),month:monthFilter(item)},values:[item.projectName||"—",item.subjectName||item.requestName||"—",item.budgetSourceName||item.engagementMethod||"—",item.contractorName||"—",moneyShort(item.amount),htmlCell(statusBadge(item.approvalStatus||"לא הוגדר")),displayDate(item.contractEndDate)||"—"]})),"budgetDetail")}
+            </div>
+            <div data-budget-panel="withdrawals" hidden>
+                ${recordsTable(["פרויקט","נושא / תיאור","קבלן","סכום","תאריך","סטטוס","חשבונית"],w.map(item=>({id:item.id,search:[item.projectName,item.subjectName,item.description,item.contractorName,item.status,item.invoiceNumber].join(" "),filter:{project:item.projectName,source:item.subjectName,year:timeFilter(item),month:monthFilter(item)},values:[item.projectName||"—",item.subjectName||item.description||"—",item.contractorName||"—",moneyShort(item.amount),displayDate(item.entryDate||item.createdDate),htmlCell(statusBadge(item.status||"לא הוגדר")),item.invoiceNumber||"—"]})),"withdrawal")}
+            </div>
+        </section>
+    </div>`);
     bindRecordRows(d,"budgetDetail");bindRecordRows(w,"withdrawal");
+    bindEntityFilters("budgetFilters");
+    document.querySelectorAll("[data-budget-tab]").forEach(button=>button.onclick=()=>{
+        document.querySelectorAll("[data-budget-tab]").forEach(x=>x.classList.toggle("active",x===button));
+        document.querySelectorAll("[data-budget-panel]").forEach(panel=>panel.hidden=panel.dataset.budgetPanel!==button.dataset.budgetTab);
+    });
 }
 
 function bindPortalClicks(){

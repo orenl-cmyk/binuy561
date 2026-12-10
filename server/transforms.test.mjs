@@ -136,6 +136,29 @@ test("enriches live building, inventory and issue fields used by site KPIs", asy
   assert.equal(issues[0].totalCost, 250);
 });
 
+test("transforms linked maintenance contract dates, balance and contractor", async () => {
+  const body = {
+    data: { instance_data: [{
+      _id: "9".repeat(24),
+      field_groups: [{ fields_data: {
+        site: field("fld_1178", "מזהה אתר", "4".repeat(24)),
+        subject: field("fld_1061", "נושא", { instance_id: "a".repeat(24), text: "חשמל" }),
+        contractor: field("fld_1046", "שם הקבלן", { instance_id: "b".repeat(24), text: "קבלן בדיקה" }),
+        response: field("fld_1038", "סוג מענה", "קבלני"),
+        status: field("fld_1183", "סטטוס", "בתוקף"),
+        end: field("fld_1174", "תאריך סיום", { text: "31/12/2027", timestamp: 1830211200 }),
+        balance: field("fld_1197", "מאזן החוזה", 125000)
+      } }]
+    }] }
+  };
+  const contracts = await transformSourceResponse("contracts", body);
+  assert.equal(contracts[0].subjectName, "חשמל");
+  assert.equal(contracts[0].contractorName, "קבלן בדיקה");
+  assert.equal(contracts[0].status, "בתוקף");
+  assert.equal(contracts[0].endDate, "31/12/2027");
+  assert.equal(contracts[0].balance, 125000);
+});
+
 test("all extracted JSONata transforms compile and empty responses stay empty", async () => {
   for (const source of Object.keys(SOURCE_CONFIG)) {
     const result = await transformSourceResponse(source, { data: { instance_data: [] } });
