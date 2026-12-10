@@ -55,6 +55,8 @@ Copy-Item .env.example .env
 docker compose up --build
 ```
 
+Docker Compose מפרסם את השירות רק על `127.0.0.1:8080`. לצורך בדיקה התחברו דרך SSH tunnel; אין לפתוח את פורט 8080 ישירות לאינטרנט.
+
 בדיקות:
 
 ```powershell

@@ -39,6 +39,22 @@ test("transforms a raw Origami site without Node-RED", () => {
   assert.equal(sites[0].contracts.find((item) => item.key === "ac").sourceId, "c".repeat(24));
 });
 
+test("extracts every Origami instance when data is an array of wrappers", () => {
+  const wrapped = {
+    data: [
+      { instance_data: { _id: "698de143d2ae1c7ab501a111", field_groups: [] } },
+      { instance_data: { _id: "698de143d2ae1c7ab501a112", field_groups: [] } }
+    ]
+  };
+
+  const sites = transformSites(wrapped);
+  assert.equal(sites.length, 2);
+  assert.deepEqual(sites.map((site) => site.id), [
+    "698de143d2ae1c7ab501a111",
+    "698de143d2ae1c7ab501a112"
+  ]);
+});
+
 test("extracts the single-instance asset response shape", () => {
   const body = {
     data: [{

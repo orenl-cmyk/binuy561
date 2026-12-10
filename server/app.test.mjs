@@ -5,8 +5,8 @@ import { loadConfig } from "./config.mjs";
 import { createAppServer } from "./app.mjs";
 
 const siteBody = {
-  data: {
-    instance_data: [{
+  data: [{
+    instance_data: {
       _id: "698de143d2ae1c7ab501a111",
       field_groups: [{
         field_group_name: "כללי",
@@ -14,8 +14,8 @@ const siteBody = {
           name: { field_data_name: "fld_name", field_name: "שם", value: "ציפורית" }
         }
       }]
-    }]
-  }
+    }
+  }]
 };
 
 async function withServer(run) {

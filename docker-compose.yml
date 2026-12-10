@@ -5,7 +5,7 @@ services:
       dockerfile: Dockerfile
     image: binuy561:local
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     env_file:
       - .env
     restart: unless-stopped

@@ -135,9 +135,22 @@ const lookup = (index, ...names) => {
 };
 
 export function extractInstances(body) {
+  const wrappedRows = (records) => {
+    if (!Array.isArray(records)) return [];
+    return records.flatMap((record) => {
+      const instance = record?.instance_data ?? record;
+      if (Array.isArray(instance)) return instance;
+      return instance && typeof instance === "object" ? [instance] : [];
+    }).filter((instance) => instance && typeof instance === "object");
+  };
+
+  for (const records of [body?.data, body?.payload?.data]) {
+    const instances = wrappedRows(records);
+    if (instances.length) return instances;
+  }
+
   const candidates = [
     body?.data?.instance_data,
-    body?.data?.[0]?.instance_data,
     body?.instance_data,
     body?.payload?.data?.instance_data,
     body?.payload?.instance_data
