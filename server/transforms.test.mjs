@@ -83,6 +83,59 @@ test("extracts every asset row from Origami's single repeated-group instance", (
   });
 });
 
+test("enriches live building, inventory and issue fields used by site KPIs", async () => {
+  const category = { instance_id: "1".repeat(24), text: "תקשוב" };
+  const subCategory = { instance_id: "2".repeat(24), text: "רצ\"ת" };
+  const buildingBody = {
+    data: { instance_data: [{
+      _id: "3".repeat(24),
+      field_groups: [{ fields_data: {
+        name: field("fld_993_dup_e_79_dup_e_80_dup_e_81_dup_e_82", "שם", "מבנה 12"),
+        site: field("fld_1934", "מזהה אתר", "4".repeat(24)),
+        category: field("fld_2089", "קטגורית המבנה", category),
+        subCategory: field("fld_2090", "תת קטגורית המבנה", subCategory)
+      } }]
+    }] }
+  };
+  const buildings = await transformSourceResponse("buildings", buildingBody);
+  assert.equal(buildings[0].category, "תקשוב");
+  assert.equal(buildings[0].subCategory, "רצ\"ת");
+
+  const inventoryBody = {
+    data: [{ instance_data: {
+      _id: "5".repeat(24),
+      field_groups: [{ fields_data: {
+        site: field("fld_1118", "אתר", { instance_id: "4".repeat(24), text: "ציפורית" }),
+        catalog: field("fld_1122", "קטלוג אינוונטר", { instance_id: "6".repeat(24), text: "מערכת גילוי אש" }),
+        category: field("fld_1207", "קטגורית כשירות", category),
+        readiness: field("fld_1619", "כשירות", "מצב טוב מאוד")
+      } }]
+    } }]
+  };
+  const inventory = await transformSourceResponse("inventory", inventoryBody);
+  assert.equal(inventory[0].inventoryName, "מערכת גילוי אש");
+  assert.equal(inventory[0].readinessCategory, "תקשוב");
+  assert.equal(inventory[0].readiness, "מצב טוב מאוד");
+
+  const issuesBody = {
+    data: [{ instance_data: {
+      _id: "7".repeat(24),
+      field_groups: [{ fields_data: {
+        site: field("fld_1766", "מזהה אתר", "4".repeat(24)),
+        status: field("fld_1071", "סטטוס נוכחי", "בטיפול"),
+        kind: field("fld_1204", "האם נכנס כתקלה או משימה", "תקלה"),
+        issueType: field("fld_1067", "סוג תקלה", { instance_id: "8".repeat(24), text: "מנורה שרופה" }),
+        cost: field("fld_1080", "עלות כוללת", 250)
+      } }]
+    } }]
+  };
+  const issues = await transformSourceResponse("issues", issuesBody);
+  assert.equal(issues[0].status, "בטיפול");
+  assert.equal(issues[0].issueKind, "תקלה");
+  assert.equal(issues[0].issueType, "מנורה שרופה");
+  assert.equal(issues[0].totalCost, 250);
+});
+
 test("all extracted JSONata transforms compile and empty responses stay empty", async () => {
   for (const source of Object.keys(SOURCE_CONFIG)) {
     const result = await transformSourceResponse(source, { data: { instance_data: [] } });

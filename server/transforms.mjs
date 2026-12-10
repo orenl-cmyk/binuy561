@@ -108,6 +108,7 @@ function collectFields(value, output = []) {
 
 function fieldIndex(row) {
   const index = new Map();
+  const hasValue = (value) => value !== undefined && value !== null && value !== "" && (!Array.isArray(value) || value.length > 0);
   for (const field of collectFields(row?.field_groups ?? row?.fields_data ?? row)) {
     const names = [
       field.field_data_name,
@@ -120,7 +121,9 @@ function fieldIndex(row) {
     ];
     for (const name of names) {
       const key = normalizeName(name);
-      if (key && !index.has(key)) index.set(key, field.value);
+      if (key && (!index.has(key) || (!hasValue(index.get(key)) && hasValue(field.value)))) {
+        index.set(key, field.value);
+      }
     }
   }
   return index;
@@ -232,12 +235,79 @@ export function transformSites(body) {
   return extractInstances(body).map(siteFromRow).filter((site) => site.id);
 }
 
+function enrichSourceRow(source, row, transformed = {}) {
+  const index = fieldIndex(row);
+  const field = (...names) => lookup(index, ...names);
+  const withValue = (target, key, value) => {
+    if (value !== undefined && value !== null && value !== "") target[key] = value;
+  };
+  const dateFields = (target, prefix, value) => {
+    const current = unwrap(value);
+    if (!current || typeof current !== "object") return;
+    withValue(target, `${prefix}Date`, text(current));
+    if (Number.isFinite(Number(current.timestamp))) target[`${prefix}Ts`] = Number(current.timestamp);
+  };
+  const result = { ...transformed };
+
+  if (source === "buildings") {
+    const category = field("fld_2089", "קטגורית המבנה", "קטגוריה");
+    const subCategory = field("fld_2090", "תת קטגורית המבנה", "תת קטגוריה");
+    withValue(result, "categoryId", refId(category));
+    withValue(result, "category", text(category));
+    withValue(result, "subCategoryId", refId(subCategory));
+    withValue(result, "subCategory", text(subCategory));
+  }
+
+  if (source === "inventory") {
+    const catalog = field("fld_1122", "קטלוג אינוונטר", "אינוונטר");
+    const category = field("fld_1207", "קטגורית כשירות", "קטגוריה ללא");
+    const subCategory = field("fld_1208", "תת קטגורית כשירות", "תת קטגוריה ללא");
+    withValue(result, "inventoryId", refId(catalog));
+    withValue(result, "inventoryName", text(catalog));
+    withValue(result, "readiness", text(field("fld_1619", "כשירות")));
+    withValue(result, "readinessCategoryId", refId(category));
+    withValue(result, "readinessCategory", text(category));
+    withValue(result, "readinessSubCategoryId", refId(subCategory));
+    withValue(result, "readinessSubCategory", text(subCategory));
+    withValue(result, "inspectionStatus", text(field("fld_1522", "סטטוס ביקורת")));
+    dateFields(result, "inspection", field("inspection_date", "תאריך דיווח"));
+    dateFields(result, "lastReview", field("fld_1600", "תאריך ביקורת אחרונה"));
+    dateFields(result, "nextReview", field("fld_1602", "תאריך ביקורת הבאה"));
+    const annualMaintenanceCost = Number(field("fld_1904", "עלות אחזקה שנתית"));
+    if (Number.isFinite(annualMaintenanceCost)) result.annualMaintenanceCost = annualMaintenanceCost;
+  }
+
+  if (source === "issues") {
+    const subType = field("fld_1066", "תת סוג");
+    const issueType = field("fld_1067", "סוג תקלה");
+    withValue(result, "status", text(field("fld_1071", "סטטוס נוכחי", "סטטוס")));
+    withValue(result, "description", text(field("fld_1082", "תיאור", "תיאור התקלה")));
+    withValue(result, "issueKind", text(field("fld_1204", "האם נכנס כתקלה או משימה")));
+    withValue(result, "subTypeId", refId(subType));
+    withValue(result, "subType", text(subType));
+    withValue(result, "issueTypeId", refId(issueType));
+    withValue(result, "issueType", text(issueType));
+    withValue(result, "equipmentType", text(field("fld_1822", "סוג ציוד")));
+    withValue(result, "equipmentNumber", text(field("fld_1823", "מס' ציוד")));
+    const totalCost = Number(field("fld_1080", "עלות כוללת"));
+    const unitRepairCost = Number(field("fld_1078", "הערכת שווי תיקון ליחידה"));
+    const outageLevel = Number(field("fld_1215", "חשיבות / רמת השבתה"));
+    if (Number.isFinite(totalCost)) result.totalCost = totalCost;
+    if (Number.isFinite(unitRepairCost)) result.unitRepairCost = unitRepairCost;
+    if (Number.isFinite(outageLevel)) result.outageLevel = outageLevel;
+    dateFields(result, "created", field("fld_1286", "מועד העברה למרחב", "תאריך יצירה"));
+  }
+
+  return result;
+}
+
 export async function transformSourceResponse(source, body) {
   const expression = compiledTransforms.get(source);
   if (!expression) throw new Error(`Unknown transform source: ${source}`);
   const result = await expression.evaluate({ payload: body });
   if (result == null) return [];
   const values = Array.isArray(result) ? result : [result];
+  const instances = extractInstances(body);
   const meaningful = (value) => {
     if (value == null) return false;
     if (typeof value === "string") return value.trim() !== "";
@@ -247,7 +317,9 @@ export async function transformSourceResponse(source, body) {
     if (typeof value === "object") return Object.values(value).some(meaningful);
     return false;
   };
-  return values.filter(meaningful);
+  return values
+    .map((value, index) => enrichSourceRow(source, instances[index], value))
+    .filter(meaningful);
 }
 
 function assetRows(body) {

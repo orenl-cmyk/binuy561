@@ -1857,6 +1857,14 @@ const READINESS_BASE_CATEGORIES = [
     "הגנת מחנה"
 ];
 
+function canonicalReadinessCategory(value){
+    const clean=String(value||"").trim().replace(/[״”]/g,'"').replace(/\s+/g," ");
+    if(!clean)return "";
+    if(clean.includes("תשתיות הכרחיות לחייל"))return READINESS_BASE_CATEGORIES[0];
+    if(clean.includes("טנ")&&clean.includes("א"))return 'טנ"א';
+    return clean;
+}
+
 
 function deepValueByKey(
     object,
@@ -2012,7 +2020,8 @@ function isClosedIssue(
         "הושלמה",
         "בוצע",
         "טופל",
-        "טופלה"
+        "טופלה",
+        "נדחה"
     ].includes(
         status
     );
@@ -2029,27 +2038,35 @@ function inventoryPrice(
             item,
             "תמחור"
         ) ??
+        item.totalCost ??
         item.pricing ??
         item.price ??
-        item.cost
+        item.cost ??
+        (numberOrZero(item.unitCost)*Math.max(1,numberOrZero(item.quantity)))
     );
 
 }
 
 
-function inventoryReadinessCategory(
-    item
-){
+function linkedReadinessCategory(item,cache){
+    const explicit=canonicalReadinessCategory(
+        deepValueByKey(item,"קטגוריה ללא") ?? item.readinessCategory ?? item.category ?? ""
+    );
+    if(explicit)return explicit;
+    const rooms=arr(cache?.rooms),buildings=arr(cache?.buildings);
+    const roomId=String(item.roomId||"");
+    const buildingId=String(item.buildingId||item.structureId||"");
+    const room=roomId?rooms.find(row=>String(row.id||"")===roomId):null;
+    const roomCategory=canonicalReadinessCategory(room?.category||room?.readinessCategory||"");
+    if(roomCategory)return roomCategory;
+    const building=buildingId
+        ? buildings.find(row=>String(row.id||"")===buildingId)
+        : buildings.find(row=>String(row.name||"").trim()&&String(row.name||"").trim()===String(item.buildingName||"").trim());
+    return canonicalReadinessCategory(building?.category||building?.purposeCategory||"");
+}
 
-    return String(
-        deepValueByKey(
-            item,
-            "קטגוריה ללא"
-        ) ??
-        item.readinessCategory ??
-        item.category ??
-        ""
-    ).trim();
+function inventoryReadinessCategory(item,cache){
+    return linkedReadinessCategory(item,cache);
 
 }
 
@@ -2070,19 +2087,8 @@ function issueCost(
 }
 
 
-function issueReadinessCategory(
-    issue
-){
-
-    return String(
-        deepValueByKey(
-            issue,
-            "קטגוריה ללא"
-        ) ??
-        issue.readinessCategory ??
-        issue.category ??
-        ""
-    ).trim();
+function issueReadinessCategory(issue,cache){
+    return linkedReadinessCategory(issue,cache);
 
 }
 
@@ -2154,7 +2160,7 @@ function calculateSiteReadiness(){
     const inventoryCategories =
         inventory
             .map(
-                inventoryReadinessCategory
+                item=>inventoryReadinessCategory(item,cache)
             )
             .filter(Boolean);
 
@@ -2162,7 +2168,7 @@ function calculateSiteReadiness(){
     const issueCategories =
         openIssues
             .map(
-                issueReadinessCategory
+                issue=>issueReadinessCategory(issue,cache)
             )
             .filter(Boolean);
 
@@ -2208,7 +2214,8 @@ function calculateSiteReadiness(){
                     inventory.filter(
                         item =>
                             inventoryReadinessCategory(
-                                item
+                                item,
+                                cache
                             ) === category
                     );
 
@@ -2217,7 +2224,8 @@ function calculateSiteReadiness(){
                     openIssues.filter(
                         issue =>
                             issueReadinessCategory(
-                                issue
+                                issue,
+                                cache
                             ) === category
                     );
 
@@ -6038,6 +6046,7 @@ function cypressSvg(x,y,scale=1){
 
 function photoCampusSvg(m,imageUrl){
     const buildings=arr(m?.buildings);
+    const cache=getCache()||{};
     const positions=state.siteLayout?.siteId===String(state.site?.id||"")
       ? (state.siteLayout.positions||{})
       : {};
@@ -6067,8 +6076,20 @@ function photoCampusSvg(m,imageUrl){
       <image href="${esc(imageUrl)}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="xMidYMid slice"/>
       <rect x="4" y="4" width="${W-8}" height="${H-8}" rx="22" fill="url(#sitePhotoShade)" stroke="rgba(255,255,255,.78)" stroke-width="8"/>
       <g class="camp-buildings">${placed.map(p=>{
-        return isoBuildingSvg(p.building,p.index,p.x,p.y,p.scale)
-          .replace('class="map-building real-building"',`class="map-building real-building layout-building" data-cluster-index="${p.index}" data-layout-x="${p.xPct}" data-layout-y="${p.yPct}"`);
+        const id=esc(p.building.id);
+        const label=esc(buildingLabel(p.building,p.index));
+        const rooms=arr(cache.rooms).filter(r=>String(r.buildingId)===String(p.building.id)).length;
+        const floors=arr(cache.floors).filter(f=>String(f.buildingId)===String(p.building.id)).length;
+        const issues=arr(cache.issues).filter(i=>String(i.buildingId||i.structureId||"")===String(p.building.id)&&!isClosedIssue(i)).length;
+        const paka=arr(cache.paka).filter(item=>String(item.buildingId||"")===String(p.building.id)&&!["סגור","נסגר חשבון","נדחה"].includes(String(item.status||"").trim())).length;
+        const marker=issues>0?"issue":(paka>0?"work":"ok");
+        const markerColor=marker==="issue"?"#ee5662":marker==="work"?"#f2a62f":"#31a58d";
+        return `<g class="map-building real-building layout-building map-building-dot marker-${marker}" data-building-id="${id}" data-building-label="${label}" data-building-rooms="${rooms}" data-building-floors="${floors}" data-building-issues="${issues}" data-building-paka="${paka}" data-cluster-index="${p.index}" data-layout-x="${p.xPct}" data-layout-y="${p.yPct}" data-map-x="${p.x}" data-map-y="${p.y}" data-map-scale="1" data-ground-y="0" data-map-extent="24" data-map-min-y="24" transform="translate(${p.x} ${p.y})">
+          <title>${label}</title>
+          <circle class="map-dot-halo" cx="0" cy="0" r="15" fill="#fff" fill-opacity=".92"/>
+          <circle class="map-dot-core" cx="0" cy="0" r="10" fill="${markerColor}"/>
+          <circle class="building-hitbox" cx="0" cy="0" r="24" fill="transparent"/>
+        </g>`;
       }).join("")}</g>
     </svg>`;
 }
@@ -6259,6 +6280,13 @@ function bindCampusMap(){
       el.dataset.mapY=String(y);
       el.setAttribute("transform",`translate(${x} ${y-groundY*scale}) scale(${scale})`);
     };
+    const positionBounds=el=>{
+      const box=svg.viewBox.baseVal;
+      const scale=Number(el.dataset.mapScale||.78);
+      const extent=Number(el.dataset.mapExtent||105*scale);
+      const minY=Number(el.dataset.mapMinY||95*scale);
+      return {box,scale,extent,minY};
+    };
     const setEditorUi=enabled=>{
       editMode=enabled;
       stage.classList.toggle("layout-editing",enabled);
@@ -6347,7 +6375,12 @@ function bindCampusMap(){
 
       const visual=document.createElement("div");
       visual.className="building-preview-visual";
-      visual.innerHTML=`<svg viewBox="0 0 125 135" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${previewMarkup}</svg>`;
+      if(editable){
+        const dotTone=issues>0?"issue":(paka>0?"work":"ok");
+        visual.innerHTML=`<span class="building-preview-dot marker-${dotTone}" aria-hidden="true"></span>`;
+      }else{
+        visual.innerHTML=`<svg viewBox="0 0 125 135" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${previewMarkup}</svg>`;
+      }
 
       const copy=document.createElement("div");
       copy.className="building-preview-copy";
@@ -6434,13 +6467,12 @@ function bindCampusMap(){
     buildings.forEach(el=>el.addEventListener("keydown",e=>{
       if(!editMode||!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key))return;
       e.preventDefault();
-      const box=svg.viewBox.baseVal;
-      const scale=Number(el.dataset.mapScale||.78);
+      const {box,extent,minY}=positionBounds(el);
       const step=e.shiftKey?24:8;
       const dx=e.key==="ArrowLeft"?-step:e.key==="ArrowRight"?step:0;
       const dy=e.key==="ArrowUp"?-step:e.key==="ArrowDown"?step:0;
-      const x=Math.max(box.x,Math.min(box.x+box.width-105*scale,Number(el.dataset.mapX||0)+dx));
-      const y=Math.max(box.y+95*scale,Math.min(box.y+box.height-4,Number(el.dataset.mapY||0)+dy));
+      const x=Math.max(box.x+extent,Math.min(box.x+box.width-extent,Number(el.dataset.mapX||0)+dx));
+      const y=Math.max(box.y+minY,Math.min(box.y+box.height-minY,Number(el.dataset.mapY||0)+dy));
       updateBuildingPosition(el,x,y);
       state.siteLayout.positions=capturePositions();
       if(layoutStatus)layoutStatus.textContent="שינויים טרם נשמרו";
@@ -6496,12 +6528,11 @@ function bindCampusMap(){
     stage.addEventListener("pointermove",e=>{
       if(buildingDrag){
         const point=mapPoint(e);
-        const box=svg.viewBox.baseVal;
-        const scale=Number(buildingDrag.el.dataset.mapScale||.78);
+        const {box,extent,minY}=positionBounds(buildingDrag.el);
         const dx=point.x-buildingDrag.startPoint.x;
         const dy=point.y-buildingDrag.startPoint.y;
-        const x=Math.max(box.x,Math.min(box.x+box.width-105*scale,buildingDrag.startX+dx));
-        const y=Math.max(box.y+95*scale,Math.min(box.y+box.height-4,buildingDrag.startY+dy));
+        const x=Math.max(box.x+extent,Math.min(box.x+box.width-extent,buildingDrag.startX+dx));
+        const y=Math.max(box.y+minY,Math.min(box.y+box.height-minY,buildingDrag.startY+dy));
         if(Math.abs(dx)>1||Math.abs(dy)>1)moved=true;
         updateBuildingPosition(buildingDrag.el,x,y);
         state.siteLayout.positions=capturePositions();
