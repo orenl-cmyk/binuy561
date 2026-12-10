@@ -250,9 +250,43 @@ export async function transformSourceResponse(source, body) {
   return values.filter(meaningful);
 }
 
+function assetRows(body) {
+  const rows = [];
+  for (const instance of extractInstances(body)) {
+    const groups = array(instance?.field_groups);
+    const namedAssetGroups = groups.filter((group) => {
+      const name = String(
+        group?.field_group_data?.group_data_name ||
+        group?.group_data_name ||
+        ""
+      );
+      return name === "g_269";
+    });
+
+    for (const group of (namedAssetGroups.length ? namedAssetGroups : groups)) {
+      const fieldsData = group?.fields_data;
+      if (Array.isArray(fieldsData)) {
+        rows.push(...fieldsData);
+        continue;
+      }
+      if (!fieldsData || typeof fieldsData !== "object") continue;
+
+      const values = Object.values(fieldsData);
+      const isSingleRow = values.some((value) =>
+        value && typeof value === "object" &&
+        Object.prototype.hasOwnProperty.call(value, "value") &&
+        (value.field_data_name || value.field_name)
+      );
+      if (isSingleRow) rows.push(fieldsData);
+      else rows.push(...values.filter((value) => value && typeof value === "object"));
+    }
+  }
+  return rows;
+}
+
 export function transformAssets(body) {
   const assets = {};
-  for (const row of extractInstances(body)) {
+  for (const row of assetRows(body)) {
     const index = fieldIndex(row);
     const type = text(lookup(index, "fld_1948", "סוג", "type")).toLowerCase();
     const file = unwrap(lookup(index, "fld_1947", "קובץ", "file"));

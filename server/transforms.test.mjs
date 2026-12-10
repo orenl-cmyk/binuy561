@@ -55,22 +55,32 @@ test("extracts every Origami instance when data is an array of wrappers", () => 
   ]);
 });
 
-test("extracts the single-instance asset response shape", () => {
+test("extracts every asset row from Origami's single repeated-group instance", () => {
   const body = {
     data: [{
       instance_data: {
         _id: "d".repeat(24),
         field_groups: [{
-          fields_data: {
-            type: field("fld_1948", "סוג", "command_north"),
-            file: field("fld_1947", "קובץ", { file_id: "e".repeat(24) })
-          }
+          field_group_data: { group_data_name: "g_269" },
+          fields_data: [
+            {
+              type: field("fld_1948", "סוג", "command_north"),
+              file: field("fld_1947", "קובץ", { file_id: "e".repeat(24) })
+            },
+            {
+              type: field("fld_1948", "סוג", "building_generic"),
+              file: field("fld_1947", "קובץ", { file_id: "f".repeat(24) })
+            }
+          ]
         }]
       }
     }]
   };
   assert.equal(extractInstances(body).length, 1);
-  assert.deepEqual(transformAssets(body), { command_north: `/assets/file/${"e".repeat(24)}` });
+  assert.deepEqual(transformAssets(body), {
+    command_north: `/assets/file/${"e".repeat(24)}`,
+    building_generic: `/assets/file/${"f".repeat(24)}`
+  });
 });
 
 test("all extracted JSONata transforms compile and empty responses stay empty", async () => {
