@@ -1,32 +1,74 @@
-# Binuy 561 GitHub UI
+# מרחב בינוי 561 — אפליקציה עצמאית
 
-Static UI extracted from the Node-RED flow.
+אפליקציית Docker אחת שמגישה את הממשק ואת ה־API מאותו דומיין ומתקשרת ישירות עם Origami. אין תלות ב־Node-RED, אין שכפול קוד תצוגה ואין צורך ב־CORS בין GitHub Pages ל־Origami.
 
-## Node-RED backend
+## ארכיטקטורה
 
-Default backend:
+- `index.html`,‏ `app.js`,‏ `app.css` — כרטיס האתר והמסכים הראשיים.
+- `structure.html`,‏ `structure.js`,‏ `structure.css` — מבנים, קומות, חדרים ואינוונטר.
+- `server/` — שרת Node.js מאובטח, Cache, אימות קלט, קריאות ישירות ל־Origami ו־12 טרנספורמציות JSONata.
+- `Dockerfile` — Container יחיד ולא־root המתאים ל־DigitalOcean App Platform או Droplet.
+- `.do/app.yaml` — מפרט DigitalOcean מוכן, ללא פרסום אוטומטי.
 
-```text
-https://binuyp.origami.ms/nodered-app
+הדפדפן פונה לנתיבים יחסיים באותו Origin. הסודות קיימים רק בסביבת ה־Container.
+
+## חוזה API
+
+- `GET /api/sites`
+- `POST /sites/getMore`
+- `GET /assets`
+- `GET /assets/file/:id`
+- `GET /health` — בדיקת חיות שאינה דורשת סודות
+- `GET /ready` — מחזירה `503` עד להגדרת סודות Origami
+
+הדפדפן שולח ל־`POST /sites/getMore` רק:
+
+```json
+{
+  "source": "buildings",
+  "siteId": "24-character-id",
+  "skip": 0,
+  "count": 500
+}
 ```
 
-The GitHub page calls Node-RED for protected data so Origami credentials stay in Node-RED.
+השרת מחזיק allowlist של 12 מקורות. לא ניתן להעביר מהדפדפן שם ישות, פילטר שרירותי או סוד.
 
-Required endpoints:
+## הפעלה מקומית עם Node.js
 
-- `GET /api/sites` - returns the initial sites array as JSON.
-- `POST /sites/getMore` - existing details endpoint from the current flow.
-- `GET /assets` - existing asset metadata endpoint.
-- `GET /assets/file/:id` - existing private file proxy endpoint, if private Origami files are still used.
-
-The page can also be pointed at another backend:
-
-```text
-index.html?api=https%3A%2F%2Fbinuyp.origami.ms%2Fnodered-app
+```powershell
+npm ci
+$env:ORIGAMI_USERNAME="..."
+$env:ORIGAMI_API_SECRET="..."
+npm start
 ```
 
-## Node-RED migration
+בהפעלה ישירה עם Node.js המשתנים נקראים מסביבת ה־Shell. קובץ `.env` מיועד ל־Docker Compose ואינו נטען אוטומטית.
 
-Keep the Origami/API nodes and JSONata transformation nodes. Move the heavy HTML/SVG template nodes to GitHub.
+פתחו `http://localhost:8080`. פתיחה באמצעות `file://` אינה נתמכת.
 
-Replace `GET /siteP` with a redirect to this GitHub Pages URL, and add a small `GET /api/sites` endpoint that returns the transformed `msg.sites` JSON.
+## הפעלה עם Docker
+
+```powershell
+Copy-Item .env.example .env
+# ערכו את .env; הקובץ מוחרג מ-Git
+docker compose up --build
+```
+
+בדיקות:
+
+```powershell
+npm run check
+npm test
+```
+
+## פריסה
+
+הוראות מלאות נמצאות ב־`DEPLOYMENT.md`. הפריסה אינה אוטומטית: `deploy_on_push` מוגדר `false`, ולכן שמירת הקוד ב־GitHub אינה מפרסמת אותו לייצור.
+
+## אבטחה
+
+- יש לסובב את סוד Origami שהיה חשוף בעבר ולהשתמש רק בסוד חדש.
+- אין לשמור `.env`, סודות או exports של Flow ב־Git.
+- ה־Container רץ כמשתמש `node`, במצב read-only ב־Docker Compose ועם מגבלות גודל וזמן לקריאות upstream.
+- תגובות שגיאה אינן מחזירות סודות או גוף שגיאה גולמי מ־Origami.

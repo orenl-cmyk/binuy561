@@ -2,7 +2,7 @@
    DEBUG_START_SITEP
    REMOVE THIS ENTIRE BLOCK IN CLEANUP
    ========================================================= */
-const SITEP_DEBUG = true;
+const SITEP_DEBUG = false;
 
 function sitepDebug(label, data){
     if(!SITEP_DEBUG) return;
@@ -30,16 +30,34 @@ function sitepDebugTable(label, data){
    ========================================================= */
 
 const APP_QS = new URLSearchParams(location.search);
-const DEFAULT_API_BASE = "https://binuyp.origami.ms/nodered-app";
+const DEFAULT_API_BASE = location.protocol === "file:" ? "http://localhost:8080" : location.origin;
 const API_BASE = (APP_QS.get("api") || DEFAULT_API_BASE).replace(/\/+$/, "");
 const apiUrl = path => API_BASE + (path.startsWith("/") ? path : "/" + path);
 const backendUrl = path => {
     if(/^https?:\/\//i.test(path)) return path;
-    if(path.startsWith("/nodered-app/")){
-        return API_BASE.replace(/\/nodered-app\/?$/, "") + path;
-    }
     return apiUrl(path);
 };
+
+function apiBodyError(body){
+    if(!body || typeof body!=="object") return "";
+
+    const explicitFailure =
+        body.success === false ||
+        body.ok === false ||
+        String(body.status || "").toLowerCase() === "error";
+
+    const errorValue =
+        body.error ??
+        body.errors ??
+        body.payload?.error ??
+        body.data?.error;
+
+    if(!explicitFailure && !errorValue) return "";
+    if(typeof errorValue === "string") return errorValue;
+    if(errorValue && typeof errorValue.message === "string") return errorValue.message;
+    if(typeof body.message === "string") return body.message;
+    return "Origami returned an error response";
+}
 
 let SITES = [];
 
@@ -47,6 +65,8 @@ async function fetchInitialSites(){
     const response = await fetch(apiUrl("/api/sites"), {cache:"no-store"});
     if(!response.ok) throw new Error("initial sites HTTP " + response.status);
     const data = await response.json();
+    const bodyError = apiBodyError(data);
+    if(bodyError) throw new Error(bodyError);
     const sites = data?.sites || data?.payload?.sites || data?.payload || data?.data || data;
     SITES = Array.isArray(sites) ? sites : [];
     return SITES;
@@ -281,13 +301,11 @@ function siteFilter(source, siteId){
 }
 
 
-/* =========================================================
-   GET /sites/getMore
-   ========================================================= */
+/* Legacy loader kept only for backwards compatibility with old snapshots.
+   New calls use the paginated loader below and never send entity/filter rules. */
 
-async function fetchSource(
+async function fetchSourceLegacy(
     source,
-    filters=[],
     skip=0,
     count=500
 ){
@@ -319,10 +337,9 @@ async function fetchSource(
 
     const requestBody = {
         source: source,
-        entity: config.entity,
+        siteId: String(state.site?.id||""),
         skip: skip,
-        count: count,
-        filters: filters
+        count: count
     };
 
 
@@ -505,13 +522,6 @@ async function loadSiteSource(
 
     try{
 
-        const filters =
-            siteFilter(
-                source,
-                state.site.id
-            );
-
-
         state.sourceProgress ||= {};
         state.sourceProgress[source] = {
             loaded:existingRows.length,
@@ -521,7 +531,6 @@ async function loadSiteSource(
         const loadedRows =
             await fetchSource(
                 source,
-                filters,
                 existingRows.length,
                 SITEP_DEFAULT_PAGE_SIZE,
                 progress => {
@@ -542,32 +551,6 @@ async function loadSiteSource(
             ...existingRows,
             ...loadedRows
         ];
-
-        if(source === "projects" && (!cache[source] || cache[source].length === 0)){
-            const diagnosticFilters = [
-                ["fld_1659","=",String(state.site.id)]
-            ];
-
-            debugLog("PROJECTS DIAGNOSTIC RETRY", source, {
-                primaryFilter: filters,
-                diagnosticFilter: diagnosticFilters
-            });
-
-            const diagnosticRows =
-                await fetchSource(
-                    source,
-                    diagnosticFilters
-                );
-
-            debugLog("PROJECTS DIAGNOSTIC RESULT", source, {
-                received: diagnosticRows.length
-            });
-
-            if(diagnosticRows.length){
-                cache[source] = diagnosticRows;
-            }
-        }
-
 
         state.sourceStatus[source] =
             "loaded";
@@ -694,11 +677,9 @@ function renderHeader(){
 
             <div class="brand">
 
-                <div class="logo">
+                <div class="logo simply-logo-wordmark">
 
-                    <span class="logo-a"></span>
-                    <span class="logo-b"></span>
-                    <span class="logo-c"></span>
+                    <img src="simply-logo.jpeg" alt="Simply+">
 
                 </div>
 
@@ -1077,9 +1058,8 @@ async function loadAssets(){
 
 function commandMotifSvg(index){
     /*
-      V2 assets architecture:
-      one metadata request to /nodered-app/assets returns TYPE -> proxy URL.
-      Do not call the retired /assets/command/:name routes.
+      One same-origin metadata request to /assets returns TYPE -> asset URL.
+      Do not call Origami's file endpoint directly from the browser.
     */
     const keys = [
         "command_north",
@@ -1096,13 +1076,13 @@ function commandMotifSvg(index){
     /*
       /assets can expose either a ready proxy URL or only Origami's file_id.
       A bare 24-char id must NEVER be placed directly in <img src>, because the
-      browser then resolves it as /nodered-app/<current-page>/<id> and gets 404.
+      browser resolves it relative to the current page and receives a 404.
     */
     const assetUrl = value => {
         if(!value) return "";
 
         /* Prefer file_id over location/url. Origami's location may be a private
-           or stale direct path, while our Node-RED proxy is the supported route. */
+           or stale direct path, while our same-origin backend is the supported route. */
         if(typeof value === "object"){
             const fileId = value.file_id || value.fileId || value.id || "";
             if(/^[a-f0-9]{24}$/i.test(String(fileId).trim())){
@@ -1446,6 +1426,49 @@ function bindSiteFilters(){
    OPEN SITE
    ========================================================= */
 
+function renderScreen(screen){
+    const routes = {
+        site:renderSiteDashboard,
+        buildings:renderBuildings,
+        rooms:renderBuildings,
+        inventory:renderInventory,
+        issues:renderIssues,
+        treatments:renderTreatments,
+        reviews:renderReviews,
+        maintenance:renderMaintenance,
+        projects:renderProjects,
+        paka:renderPaka,
+        budget:renderBudget,
+        schedule:renderSiteSchedule
+    };
+
+    (routes[screen] || routes.site)();
+}
+
+function syncScreenUrl(screen,{replace=false}={}){
+    if(!state.site) return;
+    const params=new URLSearchParams(location.search);
+    params.set("siteId",String(state.site.id||""));
+    params.set("siteName",String(state.site.name||""));
+    params.set("view",screen||"site");
+    const method=replace?"replaceState":"pushState";
+    history[method]({siteId:state.site.id,screen},"","index.html?"+params.toString());
+}
+
+function navigateScreen(screen,options={}){
+    syncScreenUrl(screen,options);
+    renderScreen(screen);
+}
+
+function showSiteChooser(){
+    const params=new URLSearchParams(location.search);
+    params.delete("siteId");
+    params.delete("siteName");
+    params.delete("view");
+    history.pushState({screen:"sites"},"","index.html"+(params.toString()?"?"+params.toString():""));
+    renderSites();
+}
+
 async function openSite(siteId){
 
     state.site =
@@ -1460,25 +1483,12 @@ async function openSite(siteId){
         return;
 
 
-    state.screen =
-        "site";
-
-    try{
-        const qs=new URLSearchParams(location.search);
-        qs.set("siteId",String(state.site.id||""));
-        qs.set("siteName",String(state.site.name||""));
-        history.replaceState(null,"","index.html?"+qs.toString());
-    }catch(error){
-        console.warn("[SITEP] site url sync failed",error);
-    }
-
-
     /*
         Open the site immediately.
         No full-screen loader.
         Every card loads independently.
     */
-    renderSiteDashboard();
+    navigateScreen("site",{replace:true});
 
     loadCoreSite();
 
@@ -1529,6 +1539,26 @@ function renderNavigation(){
         {
             id:"maintenance",
             label:"מענה אחזקה"
+        },
+
+        {
+            id:"projects",
+            label:"פרויקטים"
+        },
+
+        {
+            id:"paka",
+            label:"פק״עות"
+        },
+
+        {
+            id:"budget",
+            label:"תקציב וביצוע"
+        },
+
+        {
+            id:"schedule",
+            label:"לוח זמנים"
         }
 
     ];
@@ -1589,26 +1619,7 @@ function bindNavigation(){
                             button.dataset.screen;
 
 
-                        if(screen==="site")
-                            renderSiteDashboard();
-
-                        if(screen==="buildings")
-                            renderBuildings();
-
-                        if(screen==="inventory")
-                            renderInventory();
-
-                        if(screen==="issues")
-                            renderIssues();
-
-                        if(screen==="treatments")
-                            renderTreatments();
-
-                        if(screen==="reviews")
-                            renderReviews();
-
-                        if(screen==="maintenance")
-                            renderMaintenance();
+                        navigateScreen(screen);
 
                     };
 
@@ -1701,7 +1712,7 @@ function hero(
 
                 <button
                     class="back"
-                    onclick="renderSites()">
+                    onclick="showSiteChooser()">
 
                     → חזרה לפיקודים
 
@@ -2164,22 +2175,11 @@ function calculateSiteReadiness(){
         );
 
 
-    const percent =
-        totalInventory > 0
-            ? clampPercent(
-                (
-                    (
-                        totalInventory -
-                        totalIssues
-                    ) /
-                    totalInventory
-                ) * 100
-            )
-            : (
-                totalIssues === 0
-                    ? 100
-                    : 0
-            );
+    /* A zero denominator is not evidence of 100% readiness. It normally means
+       that pricing fields are absent, so expose the metric as unavailable. */
+    const percent = totalInventory > 0
+        ? clampPercent(((totalInventory-totalIssues)/totalInventory)*100)
+        : null;
 
 
     const categoryData =
@@ -2222,22 +2222,9 @@ function calculateSiteReadiness(){
                     );
 
 
-                const value =
-                    issueValue === 0
-                        ? 100
-                        : (
-                            inventoryValue > 0
-                                ? clampPercent(
-                                    (
-                                        (
-                                            inventoryValue -
-                                            issueValue
-                                        ) /
-                                        inventoryValue
-                                    ) * 100
-                                )
-                                : 0
-                        );
+                const value = inventoryValue > 0
+                    ? clampPercent(((inventoryValue-issueValue)/inventoryValue)*100)
+                    : null;
 
 
                 return {
@@ -2256,7 +2243,7 @@ function calculateSiteReadiness(){
 
 
     return {
-        status:"loaded",
+        status:percent===null?"unavailable":"loaded",
         percent:percent,
         totalInventory:totalInventory,
         totalIssues:totalIssues,
@@ -2784,6 +2771,17 @@ function readinessPanel(){
 
         `;
 
+    }
+
+    if(readiness.status === "unavailable"){
+        return `
+            <section class="panel readiness-panel">
+                <div class="panel-head"><div>
+                    <div class="panel-title">כשירות האתר</div>
+                    <div class="panel-sub">אין מספיק נתוני תמחור לחישוב מהימן</div>
+                </div></div>
+                <div class="readiness-loading">המדד יוצג לאחר שיתקבל שווי אינוונטר גדול מאפס.</div>
+            </section>`;
     }
 
 
@@ -4331,6 +4329,14 @@ function renderIssues(){
             getCache().issues
         );
 
+    const openIssues=issues.filter(issue=>!isClosedIssue(issue));
+    const now=Date.now();
+    const overdueIssues=openIssues.filter(issue=>{
+        const due=itemDate(issue,["targetTs","targetDate","dueTs","dueDate","slaTs","slaDate"]);
+        return due!==null&&due<now;
+    }).length;
+    const issueSubjects=new Set(issues.map(issue=>issue.issueType||issue.type||issue.subjectName||"").filter(Boolean)).size;
+
 
     renderShell(`
 
@@ -4345,6 +4351,13 @@ function renderIssues(){
                 `
             )
         }
+
+        <section class="kpis">
+            ${kpiStatic("תקלות פתוחות",openIssues.length)}
+            ${kpiStatic("תקלות סגורות",issues.length-openIssues.length)}
+            ${kpiStatic("עברו מועד יעד",overdueIssues)}
+            ${kpiStatic("נושאים",issueSubjects)}
+        </section>
 
 
         <section class="panel">
@@ -4439,6 +4452,23 @@ function renderTreatments(){
             getCache().treatments
         );
 
+    const treatmentNow=Date.now();
+    const treatmentYearStart=new Date(new Date().getFullYear(),0,1).getTime();
+    const treatmentNextYear=new Date(new Date().getFullYear()+1,0,1).getTime();
+    const completedStatuses=new Set(["בוצע","הושלם","הושלמה","סגור","סגורה"]);
+    const completedThisYear=items.filter(item=>{
+        const completed=itemDate(item,["actualEndTs","actualEndDate"]);
+        return completed!==null&&completed>=treatmentYearStart&&completed<treatmentNextYear;
+    }).length;
+    const overdueTreatments=items.filter(item=>{
+        const target=itemDate(item,["targetTs","targetDate","estimatedEndTs","estimatedEndDate"]);
+        return target!==null&&target<treatmentNow&&!completedStatuses.has(String(item.status||"").trim());
+    }).length;
+    const upcomingTreatments=items.filter(item=>{
+        const target=itemDate(item,["targetTs","targetDate","estimatedEndTs","estimatedEndDate"]);
+        return target!==null&&target>=treatmentNow&&target<=treatmentNow+14*86400000;
+    }).length;
+
 
     renderShell(`
 
@@ -4453,6 +4483,13 @@ function renderTreatments(){
                 `
             )
         }
+
+        <section class="kpis">
+            ${kpiStatic("כל הטיפולים",items.length)}
+            ${kpiStatic("בוצעו השנה",completedThisYear)}
+            ${kpiStatic("באיחור",overdueTreatments)}
+            ${kpiStatic("ב־14 הימים הקרובים",upcomingTreatments)}
+        </section>
 
 
         <section class="panel">
@@ -4544,6 +4581,15 @@ function renderReviews(){
             getCache().reviews
         );
 
+    const reviewYearStart=new Date(new Date().getFullYear(),0,1).getTime();
+    const reviewNextYear=new Date(new Date().getFullYear()+1,0,1).getTime();
+    const reviewsThisYear=items.filter(item=>{
+        const date=itemDate(item,["dateTs","date","actualDateTs","actualDate"]);
+        return date!==null&&date>=reviewYearStart&&date<reviewNextYear;
+    }).length;
+    const findingCount=items.reduce((sum,item)=>sum+numberOrZero(item.findingsCount??item.findings),0);
+    const reviewObjects=new Set(items.map(item=>item.inventoryName||item.floorName||item.buildingName||"").filter(Boolean)).size;
+
 
     renderShell(`
 
@@ -4558,6 +4604,13 @@ function renderReviews(){
                 `
             )
         }
+
+        <section class="kpis">
+            ${kpiStatic("כל הביקורות",items.length)}
+            ${kpiStatic("ביקורות השנה",reviewsThisYear)}
+            ${kpiStatic("ממצאים",findingCount)}
+            ${kpiStatic("אובייקטים שנבדקו",reviewObjects)}
+        </section>
 
 
         <section class="panel">
@@ -5171,7 +5224,7 @@ document.addEventListener(
    ========================================================= */
 
 Object.assign(ENTITY_CONFIG,{
-    projects:{entity:"e_104",siteField:"fld_1945"},
+    projects:{entity:"e_104",siteField:"fld_1659"},
     paka:{entity:"pakas",siteField:"fld_1346.instance_id"},
     milestones:{entity:"milestones",siteField:"fld_1942.instance_id"},
     budgetDetails:{entity:"e_98",siteField:"fld_1278.instance_id"},
@@ -5405,7 +5458,7 @@ function unpackSourceResponse(json){
     };
 }
 
-async function fetchSource(source, filters = [], skip = 0, count = SITEP_DEFAULT_PAGE_SIZE, onProgress = null){
+async function fetchSource(source, skip = 0, count = SITEP_DEFAULT_PAGE_SIZE, onProgress = null){
     const config = ENTITY_CONFIG[source];
 
     if(!config){
@@ -5421,10 +5474,9 @@ async function fetchSource(source, filters = [], skip = 0, count = SITEP_DEFAULT
 
         const response = await queueSiteRequest(async () => {
             debugLog("REQUEST", source, {
-                entity: config.entity,
                 skip: requestSkip,
                 count,
-                filters
+                siteId: state.site?.id
             });
 
             const controller = new AbortController();
@@ -5439,10 +5491,9 @@ async function fetchSource(source, filters = [], skip = 0, count = SITEP_DEFAULT
                     signal: controller.signal,
                     body: JSON.stringify({
                         source,
-                        entity: config.entity,
+                        siteId: String(state.site?.id || ""),
                         skip: requestSkip,
-                        count,
-                        filters
+                        count
                     })
                 });
             }finally{
@@ -5459,12 +5510,11 @@ async function fetchSource(source, filters = [], skip = 0, count = SITEP_DEFAULT
 
         if(!response.ok){
             if(source === "paka" && response.status === 504 && count > 100){
-                debugLog("PAKA 504 - RETRY SAME NESTED FILTER", source, {
-                    filters,
+                debugLog("PAKA 504 - RETRY SMALLER PAGE", source, {
                     originalCount: count,
                     retryCount: 100
                 });
-                return fetchSource(source, filters, skip, 100, onProgress);
+                return fetchSource(source, skip, 100, onProgress);
             }
 
             throw new Error(`Failed loading ${source} (${response.status})`);
@@ -5491,6 +5541,11 @@ async function fetchSource(source, filters = [], skip = 0, count = SITEP_DEFAULT
                 body: rawText.slice(0,500)
             });
             throw error;
+        }
+
+        const bodyError = apiBodyError(json);
+        if(bodyError){
+            throw new Error(`${source}: ${bodyError}`);
         }
 
         const page = unpackSourceResponse(json);
@@ -5572,10 +5627,10 @@ function budgetSummaryCard(){
     const error=a==="error"||b==="error",loading=a!=="loaded"||b!=="loaded",t=budgetTotals();
     return `
     <article class="site-source-card is-${error?"error":loading?"loading":"loaded"}" data-source-card="budget" data-go="budget">
-      <div class="source-card-top"><div><div class="source-card-title">תקציב וביצוע</div><div class="source-card-description">פירוט תקציבי · משיכות · פק״עות</div></div>${sourceSvg("budgetDetails")}</div>
+      <div class="source-card-top"><div><div class="source-card-title">תקציב וביצוע</div><div class="source-card-description">פירוט תקציבי · הוצאות · פק״עות</div></div>${sourceSvg("budgetDetails")}</div>
       ${t?`<div class="budget-card-value">
         <div class="budget-mini"><strong>${esc(moneyShort(t.approved))}</strong><span>פירוט תקציבי</span></div>
-        <div class="budget-mini"><strong>${esc(moneyShort(t.drawn))}</strong><span>משיכות</span></div>
+        <div class="budget-mini"><strong>${esc(moneyShort(t.drawn))}</strong><span>הוצאות</span></div>
         <div class="budget-mini"><strong>${esc(moneyShort(t.remaining))}</strong><span>יתרה</span></div>
       </div>`:`<div class="source-card-value loading-value">${error?"שגיאה":"טוען…"}</div>`}
       <div class="source-card-status"><span class="source-card-status-dot"></span><span>${error?"שגיאה בטעינה":loading?"טוען נתוני תקציב…":"הטעינה הושלמה"}</span></div>
@@ -5710,22 +5765,59 @@ function siteMetrics(){
     const activePaka=paka.filter(x=>!["סגור","נסגר חשבון","נדחה"].includes(String(x.status||"").trim()));
     const avgProgress=paka.length?Math.round(paka.reduce((a,x)=>a+parseProgress(x.progress),0)/paka.length):0;
     const bt=budgetTotals()||{approved:0,drawn:0,remaining:0};
-    let readiness=100;
-    try{
-      const r=typeof readinessData==="function"?readinessData():null;
-      if(r && Number.isFinite(Number(r.percent)))readiness=clampPct(r.percent);
-    }catch(e){}
-    const execution=paka.length?avgProgress:(projects.length?50:0);
-    const budget=bt.approved>0?clampPct(bt.drawn/bt.approved*100):0;
-    const maintenance=treatments.length?clampPct(100-(openIssues.length/Math.max(1,inventory.length))*15):clampPct(100-(openIssues.length/Math.max(1,inventory.length))*10);
-    const control=reviews.length?clampPct(100-Math.min(65,openIssues.length/Math.max(1,reviews.length)*3)):clampPct(100-Math.min(65,openIssues.length/5));
-    return {buildings,rooms,inventory,issues,openIssues,projects,paka,activePaka,milestones,treatments,reviews,avgProgress,bt,readiness,execution,budget,maintenance,control};
+    const readinessDetails=calculateSiteReadiness();
+    const readiness=readinessDetails?.status==="loaded"?clampPct(readinessDetails.percent):null;
+    const execution=paka.length?avgProgress:null;
+    const budget=bt.approved>0?clampPct(bt.drawn/bt.approved*100):null;
+    const now=Date.now();
+    const yearStart=new Date(new Date().getFullYear(),0,1).getTime();
+    const nextYearStart=new Date(new Date().getFullYear()+1,0,1).getTime();
+    const completedTreatmentStatuses=new Set(["בוצע","הושלם","הושלמה","סגור","סגורה"]);
+    const treatmentCompletedThisYear=treatments.filter(x=>{
+      const completed=itemDate(x,["actualEndTs","actualEndDate"]);
+      return completed!==null&&completed>=yearStart&&completed<nextYearStart;
+    }).length;
+    const treatmentOverdue=treatments.filter(x=>{
+      const target=itemDate(x,["targetTs","targetDate","estimatedEndTs","estimatedEndDate"]);
+      return target!==null&&target<now&&!completedTreatmentStatuses.has(String(x.status||"").trim());
+    }).length;
+    const treatmentDue14=treatments.filter(x=>{
+      const target=itemDate(x,["targetTs","targetDate","estimatedEndTs","estimatedEndDate"]);
+      return target!==null&&target>=now&&target<=now+14*86400000;
+    }).length;
+    return {buildings,rooms,inventory,issues,openIssues,projects,paka,activePaka,milestones,treatments,reviews,avgProgress,bt,readiness,readinessDetails,execution,budget,treatmentCompletedThisYear,treatmentOverdue,treatmentDue14};
 }
 function gauge(label,value,color,sub,go){
-    return `<div class="pulse-gauge" ${go?`data-go="${go}"`:""}>
-      <div class="pulse-ring" style="--p:${clampPct(value)};--c:${color}"><strong>${clampPct(value)}%</strong></div>
+    const available=Number.isFinite(Number(value));
+    return `<div class="pulse-gauge ${available?"":"is-missing"}" ${go?`data-go="${go}"`:""}>
+      <div class="pulse-ring" style="--p:${available?clampPct(value):0};--c:${color}"><strong>${available?clampPct(value)+"%":"—"}</strong></div>
       <b>${esc(label)}</b><small>${esc(sub||"")}</small>
     </div>`;
+}
+
+function pulseFact(label,value,go=""){
+    return `<button type="button" class="pulse-fact" ${go?`data-go="${go}"`:""}><strong>${esc(value??"—")}</strong><span>${esc(label)}</span></button>`;
+}
+
+function sitePulseRows(m){
+    const readinessCategories=m.readinessDetails?.status==="loaded"?arr(m.readinessDetails.categories):[];
+    return `<div class="pulse-rows">
+      <div class="pulse-row"><div class="pulse-row-title">כשירות</div><div class="pulse-row-body pulse-readiness">${gauge("כשירות כללית",m.readiness,"#2ba99a","נוסחת הכשירות הקיימת","inventory")}<div class="pulse-facts">${readinessCategories.map(x=>pulseFact(x.name,x.percent===null?"—":x.percent+"%","inventory")).join("")||pulseFact("קטגוריות","ממתין לנתונים","inventory")}</div></div></div>
+      <div class="pulse-row"><div class="pulse-row-title">פרויקטים ופקודות עבודה</div><div class="pulse-facts">${pulseFact("פרויקטים",m.projects.length,"projects")}${pulseFact("פק״עות פעילות",m.activePaka.length,"paka")}${pulseFact("פק״עות סגורות",m.paka.length-m.activePaka.length,"paka")}${pulseFact("ביצוע ממוצע",m.execution===null?"—":m.execution+"%","paka")}</div></div>
+      <div class="pulse-row"><div class="pulse-row-title">תקציב והוצאות</div><div class="pulse-facts">${pulseFact("תקציב מאושר",moneyShort(m.bt.approved),"budget")}${pulseFact("הוצאות",moneyShort(m.bt.drawn),"budget")}${pulseFact("יתרה",moneyShort(m.bt.remaining),"budget")}</div></div>
+      <div class="pulse-row"><div class="pulse-row-title">טיפולים</div><div class="pulse-facts">${pulseFact("בוצעו השנה",m.treatmentCompletedThisYear,"treatments")}${pulseFact("באיחור",m.treatmentOverdue,"treatments")}${pulseFact("ב־14 הימים הקרובים",m.treatmentDue14,"treatments")}</div></div>
+    </div>`;
+}
+
+function siteDetailsPanel(){
+    const site=state.site||{};
+    const rows=[
+      ["שם האתר",site.name],["MK",site.mk],["מספר סידורי",site.serial],
+      ["פיקוד",site.pikudName],["אוגדה",site.ugdaName],["אזור",site.areaName],
+      ["סוג אתר",site.type],["אופי",site.character],["מענה שוטף",site.shotef],
+      ["אחזקה מקיפה",site.maintenance],["שיוך",site.relation],["כתובת",site.address]
+    ].filter(([,value])=>value!==null&&value!==undefined&&String(value).trim()!=="");
+    return `<section class="command-panel site-details-panel"><div class="command-head"><div><div class="command-title">פרטי המחנה</div><div class="command-sub">המידע הקיים במקור הנתונים</div></div></div><div class="site-details-grid">${rows.map(([label,value])=>`<div><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join("")}</div></section>`;
 }
 function buildingLabel(building,index){
     const clean=v=>v!==undefined&&v!==null&&String(v).trim()!=="" ? String(v).trim() : "";
@@ -6172,55 +6264,67 @@ function bindCampusMap(){
 function executionPipeline(m){
     const done=m.paka.filter(x=>["סגור","נסגר חשבון"].includes(String(x.status||"").trim())).length;
     return `<section class="command-panel pipeline-panel">
-      <div class="command-head"><div><div class="command-title">מסלול הביצוע</div><div class="command-sub">מהתקציב המאושר ועד מימוש בפועל</div></div><button class="command-link" data-go="budget">הצג פירוט מלא ←</button></div>
+      <div class="command-head"><div><div class="command-title">פרויקטים ופקודות עבודה</div><div class="command-sub">מהתקציב המאושר ועד מימוש בפועל</div></div><button class="command-link" data-go="budget">הצג פירוט מלא ←</button></div>
       <div class="execution-pipeline">
-        <div class="pipe-step"><div class="pipe-icon" style="--pc:var(--brand-purple)">₪</div><strong>${esc(moneyShort(m.bt.approved))}</strong><span>תקציב מאושר</span></div>
+        <div class="pipe-step" data-go="budget"><div class="pipe-icon" style="--pc:var(--brand-purple)">₪</div><strong>${esc(moneyShort(m.bt.approved))}</strong><span>תקציב מאושר</span></div>
         <div class="pipe-arrow"><i></i></div>
-        <div class="pipe-step"><div class="pipe-icon" style="--pc:var(--brand-green)">▤</div><strong>${esc(moneyShort(m.bt.drawn))}</strong><span>משיכות</span></div>
+        <div class="pipe-step" data-go="budget"><div class="pipe-icon" style="--pc:var(--brand-green)">▤</div><strong>${esc(moneyShort(m.bt.drawn))}</strong><span>הוצאות</span></div>
         <div class="pipe-arrow"><i></i></div>
-        <div class="pipe-step"><div class="pipe-icon" style="--pc:var(--brand-orange)">⚒</div><strong>${m.paka.length}</strong><span>פקודות עבודה</span></div>
+        <div class="pipe-step" data-go="projects"><div class="pipe-icon" style="--pc:#8b6dc4">▣</div><strong>${m.projects.length}</strong><span>פרויקטים</span></div>
         <div class="pipe-arrow"><i></i></div>
-        <div class="pipe-step"><div class="pipe-icon" style="--pc:#3888d8">⚑</div><strong>${m.milestones.length}</strong><span>אבני דרך</span></div>
+        <div class="pipe-step" data-go="paka"><div class="pipe-icon" style="--pc:var(--brand-orange)">⚒</div><strong>${m.paka.length}</strong><span>פקודות עבודה</span></div>
         <div class="pipe-arrow"><i></i></div>
-        <div class="pipe-step"><div class="pipe-icon" style="--pc:var(--brand-teal)">✓</div><strong>${m.execution}%</strong><span>ביצוע · ${done}/${m.paka.length||0} נסגרו</span></div>
+        <div class="pipe-step" data-go="schedule"><div class="pipe-icon" style="--pc:#3888d8">⚑</div><strong>${m.milestones.length}</strong><span>אבני דרך</span></div>
+        <div class="pipe-arrow"><i></i></div>
+        <div class="pipe-step" data-go="paka"><div class="pipe-icon" style="--pc:var(--brand-teal)">✓</div><strong>${m.execution===null?"—":m.execution+"%"}</strong><span>ביצוע · ${done}/${m.paka.length||0} נסגרו</span></div>
       </div>
     </section>`;
 }
 function attentionPanel(m){
     const now=Date.now();
-    const overdue=m.paka.filter(x=>{
+    const overduePaka=m.paka.filter(x=>{
       const e=itemDate(x,["plannedEndTs","plannedEndDate"]);
       return e && e<now && !["סגור","נסגר חשבון","נדחה"].includes(String(x.status||"").trim());
     }).length;
-    const near=m.milestones.filter(x=>{
+    const overdueProjects=m.projects.filter(x=>{
+      const e=itemDate(x,["estimatedEndTs","estimatedEndDate","endTs","endDate"]);
+      return e && e<now && !["סגור","הושלם","הושלמה","נדחה"].includes(String(x.status||"").trim());
+    }).length;
+    const nearMilestones=m.milestones.filter(x=>{
       const d=itemDate(x,["targetTs","targetDate"]);return d && d>=now && d<=now+14*86400000;
     }).length;
-    const budgetGap=m.bt.approved>0?clampPct((m.bt.approved-m.bt.drawn)/m.bt.approved*100):0;
-    return `<section class="command-panel">
+    return `<section class="command-panel attention-panel">
       <div class="command-head"><div><div class="command-title">מה דורש תשומת לב?</div><div class="command-sub">אותות מחושבים מהמידע הקיים</div></div></div>
       <div class="attention-list">
-        <div class="attention-item danger"><div class="attention-icon">!</div><div><strong>פק״עות שעברו יעד</strong><small>תאריך יעד חלף והפקודה עדיין פתוחה</small></div><div class="attention-value">${overdue}</div></div>
-        <div class="attention-item warn"><div class="attention-icon">◆</div><div><strong>אבני דרך ב־14 הימים הקרובים</strong><small>נקודות ביצוע שדורשות מעקב</small></div><div class="attention-value">${near}</div></div>
-        <div class="attention-item info"><div class="attention-icon">₪</div><div><strong>תקציב שטרם נמשך</strong><small>מתוך הפירוט התקציבי שנמצא במחנה</small></div><div class="attention-value">${budgetGap}%</div></div>
+        <button class="attention-item danger" data-go="projects"><div class="attention-icon">!</div><div><strong>פרויקטים שעברו יעד</strong><small>תאריך הסיום חלף והפרויקט לא סגור</small></div><div class="attention-value">${overdueProjects}</div></button>
+        <button class="attention-item danger" data-go="paka"><div class="attention-icon">!</div><div><strong>פק״עות שעברו יעד</strong><small>תאריך היעד חלף והפקודה עדיין פתוחה</small></div><div class="attention-value">${overduePaka}</div></button>
+        <button class="attention-item warn" data-go="schedule"><div class="attention-icon">◆</div><div><strong>אבני דרך ב־14 הימים הקרובים</strong><small>נקודות ביצוע שדורשות מעקב</small></div><div class="attention-value">${nearMilestones}</div></button>
+        <button class="attention-item warn" data-go="treatments"><div class="attention-icon">⌁</div><div><strong>טיפולים באיחור</strong><small>יעד הטיפול חלף והוא לא הושלם</small></div><div class="attention-value">${m.treatmentOverdue}</div></button>
+        <button class="attention-item info" data-go="budget"><div class="attention-icon">₪</div><div><strong>יתרת תקציב</strong><small>תקציב מאושר פחות הוצאות שנקלטו</small></div><div class="attention-value">${esc(moneyShort(m.bt.remaining))}</div></button>
       </div>
     </section>`;
 }
 function issueDonutPanel(m){
     const total=m.openIssues.length;
-    const groups=[
-      ["פתוחות",Math.min(total,Math.round(total*.36)),"#ee5662"],
-      ["בטיפול",Math.min(total,Math.round(total*.31)),"#3888d8"],
-      ["ממתינות",Math.min(total,Math.round(total*.20)),"#f2a62f"]
-    ];
-    const used=groups.reduce((a,x)=>a+x[1],0);groups.push(["אחרות",Math.max(0,total-used),"#83cce2"]);
+    const counts=new Map();
+    m.openIssues.forEach(issue=>{
+      const status=String(deepValueByKey(issue,"סטטוס")??issue.status??"ללא סטטוס").trim()||"ללא סטטוס";
+      counts.set(status,(counts.get(status)||0)+1);
+    });
+    const colors=["#ee5662","#3888d8","#f2a62f","#83cce2"];
+    const sorted=[...counts.entries()].sort((a,b)=>b[1]-a[1]);
+    const groups=sorted.slice(0,3).map((x,i)=>[x[0],x[1],colors[i]]);
+    const other=sorted.slice(3).reduce((sum,x)=>sum+x[1],0);
+    if(other)groups.push(["סטטוסים נוספים",other,colors[3]]);
+    while(groups.length<4)groups.push(["",0,colors[groups.length]]);
     let acc=0;const cuts=groups.slice(0,3).map(g=>{acc+=total?g[1]/total*100:0;return Math.round(acc)});
-    return `<section class="command-panel">
+    return `<section class="command-panel issues-picture">
       <div class="command-head"><div><div class="command-title">תמונת תקלות</div><div class="command-sub">מבט מהיר על עומס התקלות הפתוחות</div></div><button class="command-link" data-go="issues">הצג הכל ←</button></div>
       <div class="issue-donut-layout">
         <div class="issue-donut" style="--a:${cuts[0]||0};--b:${cuts[1]||0};--c:${cuts[2]||0}">
           <div class="issue-donut-center"><div><strong>${total}</strong><br><small>פתוחות</small></div></div>
         </div>
-        <div class="issue-legend">${groups.map(g=>`<div class="issue-legend-row"><i style="background:${g[2]}"></i><span>${g[0]}</span><strong>${g[1]}</strong></div>`).join("")}</div>
+        <div class="issue-legend">${groups.filter(g=>g[0]).map(g=>`<div class="issue-legend-row"><i style="background:${g[2]}"></i><span>${esc(g[0])}</span><strong>${g[1]}</strong></div>`).join("")||`<div class="issue-legend-row"><span>אין תקלות פתוחות</span><strong>0</strong></div>`}</div>
       </div>
     </section>`;
 }
@@ -6253,6 +6357,7 @@ function brandedSiteDashboard(){
     return `
       ${hero("site",`כרטיס אתר - ${state.site.name}`,"תמונת מצב · בקרה וביצוע בזמן אמת")}
       <div class="site-command">
+        ${siteDetailsPanel()}
         ${quickModules(m)}
         <div class="command-top">
           <section class="command-panel">
@@ -6268,13 +6373,8 @@ function brandedSiteDashboard(){
             <div class="map-legend"><span><i style="background:#31a58d"></i>תקין</span><span><i style="background:#ee5662"></i>מוקד תקלה</span><span><i style="background:#f2a62f"></i>בביצוע</span></div>
           </section>
           <section class="command-panel pulse-panel">
-            <div class="command-head"><div><div class="command-title">דופק האתר</div><div class="command-sub">ארבעה ממדים מרכזיים לתמונת מצב</div></div></div>
-            <div class="pulse-grid">
-              ${gauge("כשירות",m.readiness,"#2ba99a","ערך נוכחי","inventory")}
-              ${gauge("ביצוע",m.execution,"#31a58d",m.paka.length+" פק״עות","paka")}
-              ${gauge("תקציב",m.budget,"#3888d8",moneyShort(m.bt.drawn)+" נמשך","budget")}
-              ${gauge("תחזוקה",m.maintenance,"#f2a62f",m.treatments.length+" טיפולים","treatments")}
-            </div>
+            <div class="command-head"><div><div class="command-title">דופק האתר</div><div class="command-sub">מדדים מחושבים בלבד · ללא ערכי ברירת מחדל</div></div></div>
+            ${sitePulseRows(m)}
           </section>
         </div>
         ${executionPipeline(m)}
@@ -6299,11 +6399,12 @@ function renderSiteSchedule(){
 
 function bindSiteQuickRoutes(){
     document.querySelectorAll('[data-go="schedule"]').forEach(el=>{
-      el.onclick=e=>{e.preventDefault();e.stopPropagation();renderSiteSchedule();};
+      el.onclick=e=>{e.preventDefault();e.stopPropagation();navigateScreen("schedule");};
     });
 }
 
 function safeRenderSiteDashboard(reason=""){
+    if(state.screen!=="site") return true;
     if(window.__siteMapHoverActive){
       window.__siteMapPendingRender=true;
       return true;
@@ -6355,9 +6456,9 @@ function renderPaka(){
 function renderBudget(){
     state.screen="budget";const d=arr(getCache().budgetDetails),w=arr(getCache().withdrawals),t=budgetTotals()||{approved:0,drawn:0,remaining:0};
     renderShell(`${hero("maintenance","תקציב וביצוע",state.site.name,inventoryHeroVisual())}
-      <section class="kpis">${kpiStatic("פירוט תקציבי",moneyShort(t.approved))}${kpiStatic("משיכות",moneyShort(t.drawn))}${kpiStatic("יתרה",moneyShort(t.remaining))}${kpiStatic("מספר משיכות",w.length)}</section>
+      <section class="kpis">${kpiStatic("פירוט תקציבי",moneyShort(t.approved))}${kpiStatic("הוצאות",moneyShort(t.drawn))}${kpiStatic("יתרה",moneyShort(t.remaining))}${kpiStatic("מספר הוצאות",w.length)}</section>
       <section class="panel" style="margin-bottom:10px"><div class="panel-head"><div><div class="panel-title">פירוט תקציבי</div><div class="panel-sub">${d.length} רשומות</div></div></div>${recordsTable(["פרויקט","נושא","סכום","סטטוס","פק״ע"],d.map(x=>({id:x.id,values:[x.projectName||"",x.subjectName||x.requestName||"",moneyShort(x.amount),x.approvalStatus||"",x.pakaNumber||""]})),"budgetDetail")}</section>
-      <section class="panel"><div class="panel-head"><div><div class="panel-title">משיכות</div><div class="panel-sub">${w.length} משיכות</div></div></div>${recordsTable(["פרויקט","סכום","תאריך","סטטוס","פק״ע"],w.map(x=>({id:x.id,values:[x.projectName||"",moneyShort(x.amount),x.entryDate||x.createdDate||"",x.status||"",x.pakaNumber||""]})),"withdrawal")}</section>`);
+      <section class="panel"><div class="panel-head"><div><div class="panel-title">הוצאות</div><div class="panel-sub">${w.length} הוצאות</div></div></div>${recordsTable(["פרויקט","סכום","תאריך","סטטוס","פק״ע"],w.map(x=>({id:x.id,values:[x.projectName||"",moneyShort(x.amount),x.entryDate||x.createdDate||"",x.status||"",x.pakaNumber||""]})),"withdrawal")}</section>`);
     bindRecordRows(d,"budgetDetail");bindRecordRows(w,"withdrawal");
 }
 
@@ -6366,16 +6467,7 @@ function bindPortalClicks(){
         element.onclick=(event)=>{
             event?.preventDefault?.();
             const screen=element.dataset.go;
-            if(screen==="buildings") return renderBuildings();
-            if(screen==="inventory") return renderInventory();
-            if(screen==="rooms") return renderBuildings();
-            if(screen==="issues") return renderIssues();
-            if(screen==="treatments") return renderTreatments();
-            if(screen==="reviews") return renderReviews();
-            if(screen==="projects") return renderProjects();
-            if(screen==="paka") return renderPaka();
-            if(screen==="budget") return renderBudget();
-            if(screen==="schedule") return renderSiteSchedule();
+            navigateScreen(screen);
         };
     });
 }
@@ -6386,6 +6478,18 @@ function bindPortalClicks(){
    ========================================================= */
 
 const initialSiteId=APP_QS.get("siteId");
+
+window.addEventListener("popstate",()=>{
+    const params=new URLSearchParams(location.search);
+    const siteId=params.get("siteId");
+    if(!siteId){
+        renderSites();
+        return;
+    }
+    const site=state.sites.find(item=>String(item.id)===String(siteId));
+    if(site) state.site=site;
+    if(state.site) renderScreen(params.get("view")||"site");
+});
 
 async function startApp(){
     try{

@@ -1,8 +1,17 @@
-const DEFAULT_API_BASE = "https://binuyp.origami.ms/nodered-app";
+const DEFAULT_API_BASE = location.protocol === "file:" ? "http://localhost:8080" : location.origin;
 const API_BASE = (new URLSearchParams(location.search).get("api") || DEFAULT_API_BASE).replace(/\/+$/, "");
 const apiUrl = path => API_BASE + (path.startsWith("/") ? path : "/" + path);
 const qs=new URLSearchParams(location.search);
 let ASSETS={};
+function apiBodyError(body){
+if(!body||typeof body!=="object")return"";
+const failed=body.success===false||body.ok===false||String(body.status||"").toLowerCase()==="error";
+const value=body.error??body.errors??body.payload?.error??body.data?.error;
+if(!failed&&!value)return"";
+if(typeof value==="string")return value;
+if(value&&typeof value.message==="string")return value.message;
+return typeof body.message==="string"?body.message:"Origami returned an error response";
+}
 async function loadAssets(){
 try{
 const response=await fetch(apiUrl("/assets"),{cache:"force-cache"});
@@ -135,13 +144,14 @@ const r=await fetch(apiUrl("/sites/getMore"),{
 method:"POST",
 headers:{"Content-Type":"application/json"},
 body:JSON.stringify({
-source,entity:c.entity,skip,count,
-filters:[[c.siteField,"=",String(state.site.id)]]
+source,siteId:String(state.site.id),skip,count
 })
 });
 if(!r.ok)throw new Error(source+" "+r.status);
 const text=await r.text();
 const j=text.trim()?JSON.parse(text):[];
+const bodyError=apiBodyError(j);
+if(bodyError)throw new Error(source+": "+bodyError);
 const rows=rowsOf(j);
 const responseTotal=totalOf(j);
 if(responseTotal!==null)knownTotal=responseTotal;

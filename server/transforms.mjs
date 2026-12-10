@@ -1,0 +1,250 @@
+import { readFileSync } from "node:fs";
+import jsonata from "jsonata";
+
+const transformSource = JSON.parse(
+  readFileSync(new URL("./transforms.json", import.meta.url), "utf8")
+);
+
+const compiledTransforms = new Map(
+  Object.entries(transformSource).map(([source, expression]) => [source, jsonata(expression)])
+);
+
+export const SOURCE_CONFIG = Object.freeze({
+  buildings: { entity: "e_82", siteField: "fld_1934" },
+  floors: { entity: "e_83", siteField: "fld_1827" },
+  rooms: { entity: "e_88", siteField: "fld_1198" },
+  inventory: { entity: "inventory", siteField: "fld_1118.instance_id" },
+  issues: { entity: "issues", siteField: "fld_1766" },
+  reviews: { entity: "e_123", siteField: "fld_1941" },
+  treatments: { entity: "e_117", siteField: "fld_1814" },
+  projects: { entity: "e_104", siteField: "fld_1659" },
+  paka: { entity: "pakas", siteField: "fld_1346.instance_id" },
+  milestones: { entity: "milestones", siteField: "fld_1942.instance_id" },
+  budgetDetails: { entity: "e_98", siteField: "fld_1278.instance_id" },
+  withdrawals: { entity: "e_97", siteField: "fld_1503.instance_id" }
+});
+
+const CONTRACT_DEFS = Object.freeze([
+  ["electricity", "חשמל", "חשמל", "חוזה חשמל", "תיק עבודה חשמל"],
+  ["plumbing", "אינסטלציה", "אינסטלציה", "חוזה אינסטלציה", "תיק עבודה אינסטלציה"],
+  ["ac", "מזגנים", "מזגנים", "חוזה מזגנים", "תיק עבודה מזגנים"],
+  ["hvac", "מערכות מיזוג", "מערכות מיזוג", "חוזה מיזוג", "תיק עבודה מערכות מיזוג"],
+  ["doors", "דלתות", "דלתות", "חוזה דלתות", "תיק עבודה דלתות"],
+  ["renovation", "שיפוצים כללי", "שיפוצים כללי", "חוזה שיפוצים כללי", "תיק עבודה שיפוצים כללי"],
+  ["roofs", "גגות", "גגות", "חוזה גגות", "תיק עבודה גגות"],
+  ["sewage", "תשתיות ביוב", "תשתיות ביוב", "חוזה תשתיות ביוב", "תיק עבודה ביוב"],
+  ["water", "פיצוצי מים", "פיצוצי מים", "חוזה פיצוצי מים", "תיק עבודה פיצוצי מים"],
+  ["waste", "פינוי פסולת", "פינוי פסולת", "חוזה פינוי פסולת", "תיק עבודה פינוי פסולת"],
+  ["fire", "גו\"כ", "גו\"כ", "חוזה גו\"כ", "תיק עבודה גו\"כ"],
+  ["hotWater", "מים חמים", "מים חמים", "חוזה מים חמים", "תיק עבודה מים חמים"],
+  ["gardening", "גינון", "גינון", "חוזה גינון", "תיק עבודה גינון"],
+  ["trees", "גיזום עצים", "גיזום עצים", "חוזה גיזום עצים", "תיק עבודה גיזום עצים"],
+  ["generators", "גנרטורים", "גנרטורים", "חוזה גנרטורים", "תיק עבודה גנרטורים"],
+  ["gates", "שערים", "שערים", "חוזה שערים", "תיק עבודה שערים"],
+  ["general", "כללי", "כללי", "חוזה כללי", "תיק עבודה כללי"],
+  ["solar", "PV (סולארי)", "PV (סולארי)", "חוזה PV (סולארי)", "תיק עבודה PV (סולארי)"],
+  ["pools", "בריכות חמצון", "בריכות חמצון", "חוזה בריכות חמצון", "תיק עבודה בריכות חמצון"],
+  ["masts", "תרנים", "תרנים", "חוזה תרנים", "תיק עבודה תרנים"],
+  ["signage", "שילוט ותמרור", "שילוט ותמרור", "חוזה שילוט ותמרור", "תיק עבודה שילוט ותמרור"],
+  ["asbestos", "אסבסט", "אסבסט", "חוזה אסבסט", "תיק עבודה אסבסט"],
+  ["basket", "סל מנוף", "סל מנוף", "חוזה סל מנוף", "תיק עבודה סל מנוף"]
+]);
+
+const array = (value) => Array.isArray(value)
+  ? value
+  : value && typeof value === "object"
+    ? Object.values(value)
+    : [];
+
+const normalizeName = (value) => String(value || "")
+  .trim()
+  .replace(/[״”]/g, '"')
+  .replace(/[׳’]/g, "'")
+  .replace(/\s+/g, " ")
+  .toLowerCase();
+
+const unwrap = (value) => Array.isArray(value) && value.length === 1 ? value[0] : value;
+
+const text = (value) => {
+  const current = unwrap(value);
+  if (current == null) return "";
+  if (typeof current === "object") {
+    if (current.text != null) return String(current.text).trim();
+    return JSON.stringify(current);
+  }
+  return String(current).trim();
+};
+
+const refId = (value) => {
+  const current = unwrap(value);
+  return current && typeof current === "object" && current.instance_id
+    ? String(current.instance_id)
+    : "";
+};
+
+const refText = (value) => {
+  const current = unwrap(value);
+  return current && typeof current === "object" && current.text
+    ? String(current.text).trim()
+    : "";
+};
+
+function collectFields(value, output = []) {
+  if (Array.isArray(value)) {
+    for (const item of value) collectFields(item, output);
+    return output;
+  }
+  if (!value || typeof value !== "object") return output;
+  const isField = Object.prototype.hasOwnProperty.call(value, "value") && (
+    value.field_data_name || value.field_name || value.field_label || value.label || value.title || value.name
+  );
+  if (isField) {
+    output.push(value);
+    return output;
+  }
+  for (const nested of Object.values(value)) collectFields(nested, output);
+  return output;
+}
+
+function fieldIndex(row) {
+  const index = new Map();
+  for (const field of collectFields(row?.field_groups ?? row?.fields_data ?? row)) {
+    const names = [
+      field.field_data_name,
+      field.field_name,
+      field.field_label,
+      field.display_name,
+      field.label,
+      field.title,
+      field.name
+    ];
+    for (const name of names) {
+      const key = normalizeName(name);
+      if (key && !index.has(key)) index.set(key, field.value);
+    }
+  }
+  return index;
+}
+
+const lookup = (index, ...names) => {
+  for (const name of names) {
+    const key = normalizeName(name);
+    if (index.has(key)) return index.get(key);
+  }
+  return undefined;
+};
+
+export function extractInstances(body) {
+  const candidates = [
+    body?.data?.instance_data,
+    body?.data?.[0]?.instance_data,
+    body?.instance_data,
+    body?.payload?.data?.instance_data,
+    body?.payload?.instance_data
+  ];
+  for (const candidate of candidates) {
+    const result = Array.isArray(candidate)
+      ? candidate
+      : candidate && typeof candidate === "object" && (candidate._id || candidate.field_groups)
+        ? [candidate]
+        : array(candidate);
+    if (result.length) return result;
+  }
+  return [];
+}
+
+function namedGroupIndex(row) {
+  const result = new Map();
+  for (const group of array(row?.field_groups)) {
+    const groupName = normalizeName(group?.field_group_name || group?.group_name || group?.name || group?.title);
+    if (groupName) result.set(groupName, fieldIndex(group));
+  }
+  return result;
+}
+
+function siteFromRow(row) {
+  const groups = namedGroupIndex(row);
+  const all = fieldIndex(row);
+  const general = groups.get(normalizeName("כללי")) || all;
+  const contractsIndex = groups.get(normalizeName("ניהול חוזים")) || all;
+  const field = (...names) => lookup(general, ...names) ?? lookup(all, ...names);
+  const contractField = (...names) => lookup(contractsIndex, ...names) ?? lookup(all, ...names);
+
+  const contracts = CONTRACT_DEFS.map(([key, label, typeName, contractName, portfolioName]) => {
+    const serviceType = text(contractField(typeName));
+    const isPortfolio = serviceType === "רגינטי";
+    const source = serviceType ? contractField(isPortfolio ? portfolioName : contractName) : null;
+    return {
+      key,
+      label,
+      serviceType,
+      sourceType: serviceType ? (isPortfolio ? "portfolio" : "contract") : "",
+      sourceId: serviceType ? refId(source) : "",
+      sourceName: serviceType ? refText(source) : ""
+    };
+  });
+
+  const pikud = field("פיקוד");
+  const ugda = field("אוגדה");
+  const area = field("איזור", "אזור");
+  const image = unwrap(field("תמונת האתר", "תמונה"));
+  const id = String(row?._id || row?.id || "");
+
+  return {
+    id,
+    name: text(field("שם", "שם האתר")) || id,
+    mk: text(field("MK", "מקט")),
+    serial: text(field("מס' סידורי", "מספר סידורי")),
+    pikudId: refId(pikud),
+    pikudName: refText(pikud),
+    ugdaId: refId(ugda),
+    ugdaName: refText(ugda),
+    areaId: refId(area),
+    areaName: refText(area),
+    type: text(field("סוג אתר")),
+    shotef: text(field("סוג מענה שוטף")),
+    maintenance: text(field("מענה לאחזקה מקיפה")),
+    relation: text(field("שיוך")),
+    character: text(field("אופי")),
+    address: text(field("כתובת")),
+    image: image && typeof image === "object" && image.file_id ? image : null,
+    contractsTotal: contracts.length,
+    contractsConfigured: contracts.filter((item) => item.serviceType).length,
+    contractsMissing: contracts.filter((item) => !item.serviceType).length,
+    contracts
+  };
+}
+
+export function transformSites(body) {
+  return extractInstances(body).map(siteFromRow).filter((site) => site.id);
+}
+
+export async function transformSourceResponse(source, body) {
+  const expression = compiledTransforms.get(source);
+  if (!expression) throw new Error(`Unknown transform source: ${source}`);
+  const result = await expression.evaluate({ payload: body });
+  if (result == null) return [];
+  const values = Array.isArray(result) ? result : [result];
+  const meaningful = (value) => {
+    if (value == null) return false;
+    if (typeof value === "string") return value.trim() !== "";
+    if (typeof value === "number") return value !== 0;
+    if (typeof value === "boolean") return value;
+    if (Array.isArray(value)) return value.some(meaningful);
+    if (typeof value === "object") return Object.values(value).some(meaningful);
+    return false;
+  };
+  return values.filter(meaningful);
+}
+
+export function transformAssets(body) {
+  const assets = {};
+  for (const row of extractInstances(body)) {
+    const index = fieldIndex(row);
+    const type = text(lookup(index, "fld_1948", "סוג", "type")).toLowerCase();
+    const file = unwrap(lookup(index, "fld_1947", "קובץ", "file"));
+    const fileId = file && typeof file === "object" ? String(file.file_id || "") : "";
+    if (type && /^[a-f0-9]{24}$/i.test(fileId)) assets[type] = `/assets/file/${fileId}`;
+  }
+  return assets;
+}

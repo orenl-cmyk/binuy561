@@ -1,0 +1,17 @@
+{
+  "name": "binuy561",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Standalone Binuy 561 dashboard and Origami API gateway",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server/index.mjs",
+    "check": "node --check server/index.mjs && node --check server/app.mjs && node --check server/origami.mjs && node --check server/transforms.mjs && node --check app.js && node --check structure.js",
+    "test": "node --test server/*.test.mjs"
+  },
+  "dependencies": {
+    "jsonata": "2.3.2"
+  }
+}
