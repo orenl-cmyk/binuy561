@@ -4007,8 +4007,7 @@ function inventoryClass(item){
     const text =
         normalize(
             [
-                item.subjectName,
-                item.type,
+                inventorySubject(item),
                 item.name
             ].join(" ")
         );
@@ -4045,10 +4044,14 @@ function inventoryClass(item){
 
 const ENTITY_COLORS=["#20a8c9","#8dc63f","#7b52d3","#e91e63","#f0a33b","#2f9d82","#68798a","#d66d55"];
 
+function inventorySubject(item){
+    return String(item?.subjectName||item?.subject||"ללא נושא").trim()||"ללא נושא";
+}
+
 function topicValue(record){
     return String(
         record?.subjectName || record?.subject || record?.issueType ||
-        record?.type || record?.inventoryType || record?.category ||
+        record?.type || record?.category ||
         record?.label || "כללי"
     ).trim() || "כללי";
 }
@@ -4223,7 +4226,7 @@ function renderRooms(){
 function renderInventory(){
     state.screen="inventory";
     const inventory=arr(getCache().inventory);
-    const bySubject=groupDistribution(inventory,topicValue,item=>Number(item.quantity)||1);
+    const bySubject=groupDistribution(inventory,inventorySubject,item=>Number(item.quantity)||1);
     const byBuilding=groupDistribution(inventory,item=>item.buildingName||"ללא מבנה",item=>Number(item.quantity)||1);
     renderShell(`<div class="entity-page inventory-page">
         ${hero("inventory","אינוונטר ומערכות",state.site.name,inventoryHeroVisual())}
@@ -4234,7 +4237,7 @@ function renderInventory(){
         ${entityFilterBar("inventoryFilters",{
             search:"ציוד, יצרן או מיקום",
             selects:[
-                {key:"subject",label:"נושא",values:inventory.map(topicValue)},
+                {key:"subject",label:"נושא",values:inventory.map(inventorySubject)},
                 {key:"building",label:"מבנה",values:inventory.map(x=>x.buildingName)},
                 {key:"status",label:"מצב / כשירות",values:inventory.map(x=>x.readiness||x.status||x.condition)}
             ]
@@ -4251,15 +4254,16 @@ function inventoryGrid(inventory,withFilters=false){
         <div class="panel-head"><div><div class="panel-title">ציוד ומערכות</div><div class="panel-sub">${inventory.length} פריטים · לחץ לפרטים</div></div></div>
         <div class="inventory-grid rich-inventory-grid">
             ${inventory.length?inventory.map(item=>{
-                const subject=topicValue(item);
+                const subject=inventorySubject(item);
                 const status=item.readiness||item.status||item.condition||item.inspectionStatus||"לא הוגדר";
                 const next=item.nextReviewDate||item.nextReview||"";
                 const attrs=withFilters?filterAttrs({subject,building:item.buildingName,status},[item.name,item.inventoryName,item.manufacturer,item.location,item.buildingName,item.roomName,subject,status].join(" ")):"";
                 return `<article class="inventory-card rich-entity-card ${inventoryClass(item)}" data-inventory-id="${esc(item.id)}" ${attrs}>
                     <div class="entity-card-motif">${topicIconSvg(subject)}</div>
                     <div class="inventory-card-top">${topicIcon(subject,subject)}<span class="inventory-subject">${esc(subject)}</span>${statusBadge(status)}</div>
-                    <div class="card-title">${esc(item.name||item.inventoryName||item.inventoryType||item.type||"פריט")}</div>
+                    <div class="card-title">${esc(item.name||item.inventoryName||"פריט אינוונטר")}</div>
                     <div class="card-meta card-meta-grid">
+                        ${item.inventoryType?`<span><b>סוג אינוונטר</b>${esc(item.inventoryType)}</span>`:""}
                         ${item.buildingName?`<span><b>מבנה</b>${esc(item.buildingName)}</span>`:""}
                         ${item.roomName?`<span><b>חדר</b>${esc(item.roomName)}</span>`:""}
                         ${item.manufacturer?`<span><b>יצרן</b>${esc(item.manufacturer)}</span>`:""}
@@ -4345,7 +4349,7 @@ function openInventoryDrawer(item){
 
         <aside class="drawer entity-drawer">
 
-            <div class="drawer-motif">${topicIconSvg(topicValue(item))}</div>
+            <div class="drawer-motif">${topicIconSvg(inventorySubject(item))}</div>
 
             <button
                 class="drawer-close">
@@ -4355,11 +4359,11 @@ function openInventoryDrawer(item){
             </button>
 
 
-            <div class="drawer-heading">${topicIcon(topicValue(item),topicValue(item))}<div><h2 class="drawer-title">${esc(item.name||item.inventoryName||item.inventoryType||item.type||"פריט אינוונטר")}</h2><div class="drawer-sub">${esc(topicValue(item))}</div></div></div>
+            <div class="drawer-heading">${topicIcon(inventorySubject(item),inventorySubject(item))}<div><h2 class="drawer-title">${esc(item.name||item.inventoryName||"פריט אינוונטר")}</h2><div class="drawer-sub">נושא: ${esc(inventorySubject(item))}</div></div></div>
 
 
             <div class="detail-grid">
-                ${detail("סוג",item.inventoryType||item.type)}
+                ${detail("סוג אינוונטר",item.inventoryType||item.type)}
                 ${detail("כשירות",item.readiness||item.status||item.condition)}
                 ${detail("קטגוריית כשירות",item.readinessCategory)}
                 ${detail("תת קטגוריה",item.readinessSubCategory)}
@@ -4911,7 +4915,7 @@ function openGenericDrawer(
         ],
         treatment:[["טיפול",record.treatmentName||record.planName||record.name],["נושא",record.subjectName],["אינוונטר",record.inventoryName],["סטטוס",record.status],["תאריך יעד",displayDate(record.targetDate)],["סיום בפועל",displayDate(record.actualEndDate)],["מבנה",record.buildingName],["חדר",record.roomName]],
         review:[["סוג ביקורת",record.type],["תת־סוג",record.subType],["סטטוס",record.status],["תאריך ביקורת",displayDate(record.date)],["מבנה",record.buildingName],["קומה",record.floorName],["אינוונטר",record.inventoryName],["מספר ממצאים",record.findingsCount],["מדווח",record.appReporterName||record.systemReporterName],["סיבת דחייה",record.rejectionReason]],
-        project:[["שם הפרויקט",record.name||record.projectName],["מנהל פרויקט",record.projectManagerName],["קבלן",record.contractorName],["תאריך התחלה",displayDate(record.startDate)],["סיום משוער",displayDate(record.estimatedEndDate||record.endDate)],["סטטוס",record.status],["נושא",record.subjectName],["תיאור",record.description]],
+        project:[["שם הפרויקט",record.name||record.projectName],["נושא",record.subjectName],["סטטוס",record.overdue?"באיחור":record.status],["אחוז ביצוע",record.progress!==undefined?`${record.progress}%`:""],["מנהל פרויקט",record.projectManagerName],["קבלן",record.contractorName],["מקור תקציבי",record.budgetSourceName],["פקודות עבודה",record.workOrders],["פקודות פתוחות",record.openWorkOrders],["אבני דרך",record.milestones],["תאריך התחלה",displayDate(record.startTs||record.startDate)],["סיום משוער",displayDate(record.estimatedEndTs||record.estimatedEndDate||record.endDate)],["תקציב משויך",record.budget!==undefined?moneyShort(record.budget):""],["הוצאות",record.spent!==undefined?moneyShort(record.spent):""],["יתרה",record.remaining!==undefined?moneyShort(record.remaining):""],["תיאור",record.description]],
         paka:[["פקודת עבודה",record.pakaNumber||record.name],["פרויקט",record.projectName],["נושא",record.subjectName],["סטטוס",record.status],["אחוז ביצוע",record.progress],["מנהל פרויקט",record.projectManagerName],["קבלן",record.contractorName],["חוזה",record.contractName],["מבנה",record.buildingName],["קומה",record.floorName],["התחלה מתוכננת",displayDate(record.plannedStartDate)],["סיום מתוכנן",displayDate(record.plannedEndDate)],["התחלה בפועל",displayDate(record.actualStartDate)],["סיום בפועל",displayDate(record.actualEndDate)],["תיאור",record.description]],
         budgetDetail:[["פרויקט",record.projectName],["נושא",record.subjectName||record.requestName],["מקור תקציבי",record.budgetSourceName],["סכום",moneyShort(record.amount)],["סטטוס אישור",record.approvalStatus],["שיטת התקשרות",record.engagementMethod],["קבלן",record.contractorName],["חוזה",record.contractTitle||record.contractName],["מספר חוזה",record.contractNumber],["תוקף חוזה",displayDate(record.contractEndDate)],["גוף דורש",record.requestingBody],["שם בקשה",record.requestName],["תאריך רישום",displayDate(record.registrationDate)],["הערות",record.notes]],
         withdrawal:[["פרויקט",record.projectName],["נושא",record.subjectName||record.description],["סכום",moneyShort(record.amount)],["סטטוס",record.status],["תאריך הזנה",displayDate(record.entryDate||record.createdDate)],["קבלן",record.contractorName],["מנהל פרויקט",record.projectManagerName],["חוזה",record.contractNumber],["אזור עבודה",record.workArea],["תיאור",record.description],["מספר חשבונית",record.invoiceNumber],["תאריך חשבונית",displayDate(record.invoiceDate)],["סכום חשבונית לפני מע״מ",record.invoiceAmountBeforeVat?moneyShort(record.invoiceAmountBeforeVat):""]],
@@ -6594,10 +6598,104 @@ function loadCoreSite(){
       });
 }
 
+function projectPortfolioData(){
+    const cache=getCache()||{};
+    const rawProjects=arr(cache.projects);
+    const rawById=new Map(rawProjects.filter(item=>item.id).map(item=>[String(item.id),item]));
+    const groups=new Map();
+    const resolvedName=row=>String(row?.projectName||row?.name||rawById.get(String(row?.projectId||""))?.name||"").trim();
+    const ensure=(name,raw=null)=>{
+        const projectName=String(name||"").trim();
+        if(!projectName)return null;
+        const key=normalize(projectName);
+        if(!groups.has(key))groups.set(key,{name:projectName,raw:raw||{},orders:[],budgets:[],withdrawals:[],milestones:[]});
+        const group=groups.get(key);
+        if(raw&&Object.keys(raw).length)group.raw={...group.raw,...raw};
+        return group;
+    };
+    rawProjects.forEach(raw=>{if(raw.name||raw.projectName)ensure(raw.name||raw.projectName,raw);});
+    arr(cache.paka).forEach(order=>{const group=ensure(resolvedName(order));if(group)group.orders.push(order);});
+    arr(cache.budgetDetails).forEach(budget=>{const group=ensure(resolvedName(budget));if(group)group.budgets.push(budget);});
+    arr(cache.withdrawals).forEach(withdrawal=>{const group=ensure(resolvedName(withdrawal));if(group)group.withdrawals.push(withdrawal);});
+    const orderProject=new Map();
+    groups.forEach(group=>group.orders.forEach(order=>{
+        if(order.id)orderProject.set(String(order.id),group);
+        if(order.pakaNumber)orderProject.set(normalize(order.pakaNumber),group);
+    }));
+    arr(cache.milestones).forEach(milestone=>{
+        const group=orderProject.get(String(milestone.pakaId||""))||orderProject.get(normalize(milestone.pakaName));
+        if(group)group.milestones.push(milestone);
+    });
+    const closed=value=>/הושלם|סגור|נסגר|נדחה|בוטל/.test(normalize(value));
+    return [...groups.values()].map((group,index)=>{
+        const raw=group.raw||{};
+        const managerNames=unique([raw.projectManagerName,...group.orders.map(x=>x.projectManagerName),...group.withdrawals.map(x=>x.projectManagerName)]);
+        const contractorNames=unique([...group.orders.map(x=>x.contractorName),...group.budgets.map(x=>x.contractorName),...group.withdrawals.map(x=>x.contractorName)]);
+        const subjects=unique([...group.orders.map(x=>x.subjectName),...group.budgets.map(x=>x.subjectName),...group.withdrawals.map(x=>x.subjectName)]);
+        const budgetSources=unique([raw.budgetSourceName,...group.budgets.map(x=>x.budgetSourceName)]);
+        const starts=[itemDate(raw,["startTs","startDate"]),...group.orders.map(x=>itemDate(x,["actualStartTs","actualStartDate","plannedStartTs","plannedStartDate"]))].filter(Boolean);
+        const ends=[itemDate(raw,["estimatedEndTs","estimatedEndDate","endTs","endDate"]),...group.orders.map(x=>itemDate(x,["actualEndTs","actualEndDate","plannedEndTs","plannedEndDate"]))].filter(Boolean);
+        const budget=group.budgets.reduce((sum,row)=>sum+numberOrZero(row.amount),0);
+        const spent=group.withdrawals.reduce((sum,row)=>sum+numberOrZero(row.amount),0);
+        const progressValues=group.orders.map(order=>parseProgress(order.progress));
+        const progress=progressValues.length?Math.round(progressValues.reduce((sum,value)=>sum+value,0)/progressValues.length):0;
+        const status=raw.status||(group.orders.length?(group.orders.every(order=>closed(order.status))?"הושלם":"בביצוע"):"בתכנון");
+        const startTs=starts.length?Math.min(...starts):null;
+        const estimatedEndTs=ends.length?Math.max(...ends):null;
+        return {
+            ...raw,
+            id:raw.id||`project-${index+1}`,
+            name:group.name,
+            subjectName:subjects.join(" · "),
+            projectManagerName:managerNames.join(" · "),
+            contractorName:contractorNames.join(" · "),
+            budgetSourceName:budgetSources.join(" · "),
+            status,progress,startTs,estimatedEndTs,
+            startDate:startTs?displayDate(startTs):"",
+            estimatedEndDate:estimatedEndTs?displayDate(estimatedEndTs):"",
+            workOrders:group.orders.length,
+            openWorkOrders:group.orders.filter(order=>!closed(order.status)).length,
+            milestones:group.milestones.length,
+            budget,spent,remaining:budget-spent,
+            overdue:Boolean(estimatedEndTs&&estimatedEndTs<Date.now()&&!closed(status)),
+            linkedOrders:group.orders
+        };
+    }).sort((a,b)=>numberOrZero(b.budget)-numberOrZero(a.budget)||a.name.localeCompare(b.name,"he"));
+}
+
 function renderProjects(){
-    state.screen="projects";const items=arr(getCache().projects);
-    renderShell(`${hero("buildings","פרויקטים",state.site.name,buildingHeroVisual())}<section class="panel"><div class="panel-head"><div><div class="panel-title">פרויקטים במחנה</div><div class="panel-sub">${items.length} פרויקטים</div></div></div>${recordsTable(["פרויקט","התחלה","סיום משוער","מנהל"],items.map(x=>({id:x.id,values:[x.name||x.projectName||"",x.startDate||"",x.estimatedEndDate||"",x.projectManagerName||""]})),"project")}</section>`);
+    state.screen="projects";
+    const items=projectPortfolioData();
+    const active=items.filter(item=>!/הושלם|סגור|בוטל|נדחה/.test(normalize(item.status)));
+    const totalBudget=items.reduce((sum,item)=>sum+item.budget,0);
+    const totalSpent=items.reduce((sum,item)=>sum+item.spent,0);
+    const byStatus=groupDistribution(items,item=>item.status||"לא הוגדר");
+    const byBudget=groupDistribution(items,item=>item.name,item=>item.budget);
+    renderShell(`<div class="entity-page projects-page">
+        ${hero("buildings","פרויקטים",state.site.name,buildingHeroVisual())}
+        <section class="kpis compact-kpis">
+            ${kpiStatic("פרויקטים",items.length)}${kpiStatic("פעילים",active.length)}${kpiStatic("באיחור",items.filter(item=>item.overdue).length)}${kpiStatic("תקציב משויך",moneyShort(totalBudget))}
+        </section>
+        <section class="entity-dashboard two-columns">
+            ${pieWidget("פרויקטים לפי סטטוס","מצב הפרויקטים לפי פקודות העבודה",byStatus)}
+            ${segmentedBarWidget("תקציב לפי פרויקט",`הוצאות בפועל ${moneyShort(totalSpent)}`,byBudget)}
+        </section>
+        ${entityFilterBar("projectFilters",{search:"שם פרויקט, נושא, מנהל או קבלן",selects:[
+            {key:"status",label:"סטטוס",values:items.map(x=>x.status)},
+            {key:"subject",label:"נושא",values:items.map(x=>x.subjectName)},
+            {key:"manager",label:"מנהל פרויקט",values:items.map(x=>x.projectManagerName)},
+            {key:"contractor",label:"קבלן",values:items.map(x=>x.contractorName)}
+        ]})}
+        <section class="panel"><div class="panel-head"><div><div class="panel-title">פרויקטים במחנה</div><div class="panel-sub">${items.length} פרויקטים · מידע מאוחד מפרויקטים, פקודות עבודה ותקציב</div></div></div>
+        ${recordsTable(["פרויקט","נושא","מנהל פרויקט","קבלן","פקודות","התחלה","סיום","סטטוס","ביצוע","תקציב","הוצאות"],items.map(item=>({
+            id:item.id,
+            search:[item.name,item.subjectName,item.projectManagerName,item.contractorName,item.status,item.budgetSourceName].join(" "),
+            filter:{status:item.status,subject:item.subjectName,manager:item.projectManagerName,contractor:item.contractorName},
+            values:[htmlCell(`<span class="table-topic">${topicIcon(item.subjectName||"פרויקט",item.subjectName||"פרויקט")}<b>${esc(item.name)}</b></span>`),item.subjectName||"—",item.projectManagerName||"—",item.contractorName||"—",item.workOrders,displayDate(item.startTs)||"—",displayDate(item.estimatedEndTs)||"—",htmlCell(statusBadge(item.overdue?"באיחור":item.status)),`${item.progress}%`,moneyShort(item.budget),moneyShort(item.spent)]
+        })),"project")}</section>
+    </div>`);
     bindRecordRows(items,"project");
+    bindEntityFilters("projectFilters");
 }
 function renderPaka(){
     state.screen="paka";

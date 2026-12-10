@@ -261,10 +261,14 @@ function enrichSourceRow(source, row, transformed = {}) {
 
   if (source === "inventory") {
     const catalog = field("fld_1122", "קטלוג אינוונטר", "אינוונטר");
+    const subject = field("fld_1989", "נושא אינוונטר", "נושא האינוונטר", "נושא");
     const category = field("fld_1207", "קטגורית כשירות", "קטגוריה ללא");
     const subCategory = field("fld_1208", "תת קטגורית כשירות", "תת קטגוריה ללא");
     withValue(result, "inventoryId", refId(catalog));
     withValue(result, "inventoryName", text(catalog));
+    withValue(result, "subjectId", refId(subject));
+    withValue(result, "subjectName", text(subject));
+    withValue(result, "inventoryType", text(field("fld_1630", "סוג אינוונטר")));
     withValue(result, "readiness", text(field("fld_1619", "כשירות")));
     withValue(result, "readinessCategoryId", refId(category));
     withValue(result, "readinessCategory", text(category));

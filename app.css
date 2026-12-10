@@ -4353,3 +4353,63 @@ table tbody tr{transition:.15s ease}table tbody tr:hover{background:#f4fafb!impo
 @media(max-width:1100px){.entity-dashboard.budget-dashboard{grid-template-columns:1fr 1fr}.entity-dashboard.budget-dashboard .viz-card:last-child{grid-column:1/-1}}
 @media(max-width:820px){.entity-dashboard,.entity-dashboard.issue-dashboard,.entity-dashboard.budget-dashboard{grid-template-columns:1fr}.entity-dashboard.budget-dashboard .viz-card:last-child{grid-column:auto}.pie-layout{grid-template-columns:120px 1fr}.pie-chart{width:116px}.maintenance-grid{grid-template-columns:1fr}}
 @media(max-width:560px){.entity-filter-bar label,.entity-filter-bar .entity-search{flex-basis:100%}.filter-result-count{margin-inline-start:auto}.pie-layout{grid-template-columns:1fr}.pie-chart{margin:auto}.viz-legend{grid-template-columns:1fr}.card-meta-grid{grid-template-columns:1fr}.card-meta-grid .next-review{grid-column:auto}.maintenance-card{grid-template-columns:auto minmax(0,1fr);grid-template-areas:"icon copy" "status status" "facts facts"}.maintenance-card>.status-badge{justify-self:start}.refresh-menu{left:auto;right:0;width:min(270px,calc(100vw - 28px))}}
+
+/* V35 — high-contrast data sheets and raised tab headers. Timeline keeps its own design. */
+.table-wrap{
+  border:1px solid #d7e4ea!important;
+  border-radius:14px!important;
+  background:#fbfdfe!important;
+  box-shadow:0 12px 30px rgba(35,70,89,.10)!important;
+}
+.table-wrap table{font-size:15px!important;background:#fbfdfe!important;line-height:1.45}
+.table-wrap th{
+  padding:13px 14px!important;
+  background:#eaf2f6!important;
+  color:#34576a!important;
+  border-bottom:2px solid #cbdce4!important;
+  font-size:14px!important;font-weight:900!important;white-space:nowrap
+}
+.table-wrap td{
+  padding:13px 14px!important;
+  color:#294b5c!important;
+  border-bottom:1px solid #dfe9ee!important;
+  background:rgba(255,255,255,.92)
+}
+.table-wrap tbody tr:nth-child(even) td{background:#f4f8fa!important}
+.table-wrap tbody tr:hover td{background:#eaf5f8!important}
+.table-wrap .table-topic b{font-size:15px!important;line-height:1.35}
+.table-wrap .status-badge{font-size:13px!important;padding:6px 10px!important}
+.panel:has(>.table-wrap),.panel:has(>[data-budget-panel] .table-wrap){
+  background:linear-gradient(145deg,#ffffff,#f3f7f9)!important;
+  border-color:#d8e5ea!important;
+  box-shadow:0 14px 34px rgba(35,70,89,.08)!important
+}
+.budget-tabs{
+  gap:10px!important;padding:11px 13px!important;
+  background:#e8f0f4!important;
+  border:1px solid #d2e0e7!important;
+  border-radius:14px 14px 0 0!important;
+  box-shadow:inset 0 -1px 0 #c9d9e1!important
+}
+.budget-tabs button{
+  position:relative;border:1px solid #cfdee5!important;border-bottom:1px solid #bfd1da!important;
+  border-radius:11px!important;background:#f5f9fa!important;color:#607b89!important;
+  padding:11px 18px!important;box-shadow:0 2px 5px rgba(40,73,90,.07)!important;
+  font-size:15px!important;transition:.18s ease
+}
+.budget-tabs button+button:before{content:"";position:absolute;right:-6px;top:7px;bottom:7px;width:1px;background:#bfd0d8}
+.budget-tabs button:hover{background:#fff!important;color:#24647a!important;transform:translateY(-1px)}
+.budget-tabs button.active{
+  z-index:2;background:#fff!important;color:#126f87!important;border-color:#a9cbd7!important;
+  box-shadow:0 7px 15px rgba(38,79,99,.14)!important;transform:translateY(-3px)
+}
+.budget-tabs button.active:after{content:"";position:absolute;right:16px;left:16px;bottom:-1px;height:3px;border-radius:3px 3px 0 0;background:#20a8c9}
+.budget-tabs b{font-size:12px!important;background:#e5f2f5!important;color:#217489!important}
+
+@media(max-width:760px){
+  .table-wrap table{font-size:13px!important}
+  .table-wrap th{font-size:12px!important;padding:11px!important}
+  .table-wrap td{padding:11px!important}
+  .budget-tabs{overflow:auto;flex-wrap:nowrap}
+  .budget-tabs button{white-space:nowrap;font-size:13px!important}
+}
