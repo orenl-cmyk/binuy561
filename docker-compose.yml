@@ -10,6 +10,7 @@ services:
       - .env
     volumes:
       - ./local-assets:/app/local-assets:ro
+      - site_layouts:/app/data
     restart: unless-stopped
     read_only: true
     tmpfs:
@@ -60,3 +61,4 @@ services:
 volumes:
   caddy_data:
   caddy_config:
+  site_layouts:

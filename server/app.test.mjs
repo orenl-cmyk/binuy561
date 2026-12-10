@@ -44,8 +44,9 @@ async function withServer(run, env = {}, prepareAssets = null) {
   };
   const logger = { error() {} };
   const assetsDir = mkdtempSync(join(tmpdir(), "binuy561-assets-"));
+  const layoutsDir = mkdtempSync(join(tmpdir(), "binuy561-layouts-"));
   prepareAssets?.(assetsDir);
-  const server = createAppServer({ config, origamiClient, assetsDir, logger });
+  const server = createAppServer({ config, origamiClient, assetsDir, layoutsDir, logger });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const address = server.address();
@@ -56,6 +57,7 @@ async function withServer(run, env = {}, prepareAssets = null) {
     server.close();
     await once(server, "close");
     rmSync(assetsDir, { recursive: true, force: true });
+    rmSync(layoutsDir, { recursive: true, force: true });
   }
 }
 
@@ -109,6 +111,32 @@ test("serves asset metadata and files only from local storage", async () => {
       assets: { building_generic: `/assets/file/${id}` },
       files: { [id]: { fileName: `${id}.bin`, contentType: "image/svg+xml", bytes: 6 } }
     }));
+  });
+});
+
+test("persists normalized building positions per site", async () => {
+  const siteId = "a".repeat(24);
+  const buildingId = "b".repeat(24);
+  await withServer(async (base) => {
+    const savedResponse = await fetch(`${base}/api/sites/${siteId}/layout`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ positions: { [buildingId]: { x: 42.345, y: 67.891 } } })
+    });
+    assert.equal(savedResponse.status, 200);
+    const saved = await savedResponse.json();
+    assert.deepEqual(saved.positions[buildingId], { x: 42.35, y: 67.89 });
+
+    const loaded = await fetch(`${base}/api/sites/${siteId}/layout`).then((response) => response.json());
+    assert.deepEqual(loaded.positions, saved.positions);
+    assert.ok(loaded.updatedAt);
+
+    const invalid = await fetch(`${base}/api/sites/${siteId}/layout`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ positions: { [buildingId]: { x: 140, y: 20 } } })
+    });
+    assert.equal(invalid.status, 400);
   });
 });
 

@@ -6,6 +6,7 @@ import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { configStatus } from "./config.mjs";
 import { SOURCE_CONFIG, extractInstances, transformSites, transformSourceResponse } from "./transforms.mjs";
 import { UpstreamError } from "./origami.mjs";
+import { createLayoutStore } from "./layout-store.mjs";
 
 const DEFAULT_STATIC_DIR = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const SITE_ID_PATTERN = /^[a-f0-9]{24}$/i;
@@ -223,10 +224,12 @@ export function createAppServer({
   origamiClient,
   staticDir = DEFAULT_STATIC_DIR,
   assetsDir = config?.localAssetsDir ? resolve(config.localAssetsDir) : resolve(staticDir, "local-assets"),
+  layoutsDir = config?.layoutDataDir ? resolve(config.layoutDataDir) : resolve(staticDir, "data"),
   logger = console
 } = {}) {
   if (!config || !origamiClient) throw new Error("config and origamiClient are required");
   const cache = createCache();
+  const layoutStore = createLayoutStore({ directory: layoutsDir });
 
   const server = createServer(async (request, response) => {
     const requestId = randomUUID();
@@ -241,7 +244,7 @@ export function createAppServer({
 
       if (request.method === "OPTIONS") {
         response.writeHead(204, {
-          "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+          "Access-Control-Allow-Methods": "GET,POST,PUT,OPTIONS",
           "Access-Control-Allow-Headers": "Content-Type",
           "Cache-Control": "no-store"
         });
@@ -271,6 +274,17 @@ export function createAppServer({
           return result;
         });
         json(response, 200, { sites });
+        return;
+      }
+
+      const layoutMatch = url.pathname.match(/^\/api\/sites\/([a-f0-9]{24})\/layout$/i);
+      if (layoutMatch && request.method === "GET") {
+        json(response, 200, await layoutStore.get(layoutMatch[1]));
+        return;
+      }
+      if (layoutMatch && request.method === "PUT") {
+        const input = await readJson(request, config.maxRequestBodyBytes);
+        json(response, 200, await layoutStore.save(layoutMatch[1], input.positions));
         return;
       }
 
