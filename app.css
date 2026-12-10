@@ -4073,3 +4073,117 @@ body{background:#e8f1f4!important}
   .logo.simply-logo-wordmark{width:104px!important;height:36px!important;flex-basis:104px;border-radius:7px}
   .brand{gap:8px}
 }
+
+/* V32 — proportional readability uplift.
+   Main page titles (.main-title, .hero h2, .sites-intro h2) and drawer titles
+   deliberately keep their established scale. */
+.eyebrow,
+.header-chip,
+.nav,
+.system-node,
+.building-preview-copy span,
+.building-preview-copy small,
+.cluster-cycle span,
+.qm-status,
+.pulse-fact span{font-size:11px!important}
+
+.camp-meta,
+.hero-kicker,
+.hero-meta span,
+.back,
+.kpi-label,
+.panel-sub,
+.source-card-description,
+.source-card-status,
+.readiness-kicker,
+.readiness-meta,
+.building-preview-copy em,
+.site-details-grid span{font-size:10px!important}
+
+.service-label,
+.kpi-note,
+.card-meta,
+.inventory-subject,
+.detail-label,
+.readiness-category-meta,
+.readiness-empty-note,
+.budget-mini span,
+.timeline-month,
+.timeline-bar,
+.timeline-legend{font-size:9px!important}
+
+.command-subtitle,
+.command-number span,
+.drawer-sub,
+.loader,
+.empty,
+.readiness-category-name,
+.readiness-loading,
+.timeline-label,
+.timeline-empty,
+.building-preview-copy em,
+.preview-complex{font-size:11px!important}
+
+.sites-intro-kicker,
+.pulse-gauge small,
+.attention-item small,
+.issue-donut-center small,
+.quick-module span,
+.camp-building-tooltip span,
+.camp-building-tooltip small,
+.building-preview-empty small,
+.camp-building-preview .building-preview-copy span,
+.camp-building-preview .building-preview-copy small{font-size:12px!important}
+
+.command-sub,
+.map-legend,
+.map-stat span,
+.pipe-step span,
+.issue-legend-row,
+.site-details-grid strong,
+.pulse-row-title{font-size:13px!important}
+
+.camp-name,
+.card-title,
+.detail-value,
+.source-card-title,
+.attention-item strong,
+.quick-module b,
+.camp-building-tooltip strong,
+.building-preview-empty,
+.building-preview-copy strong,
+.cache-refresh-btn{font-size:14px!important}
+
+.panel-title,
+.map-stat strong,
+.pulse-gauge b,
+.attention-value,
+.pulse-fact strong{font-size:16px!important}
+
+.budget-mini strong,
+.camp-building-preview .building-preview-copy strong{font-size:17px!important}
+
+.command-title,
+.readiness-label,
+.sites-intro p{font-size:18px!important}
+
+.kpi-value,
+.issue-donut-center strong{font-size:27px!important}
+
+.command-number strong{font-size:32px!important}
+.source-card-value{font-size:34px!important}
+.source-card-value.loading-value{font-size:20px!important}
+.readiness-number{font-size:47px!important}
+.readiness-number small{font-size:20px!important}
+.readiness-category-value{font-size:24px!important}
+.readiness-category-value small{font-size:12px!important}
+
+table{font-size:10px!important}
+
+@media(max-width:760px){
+  .command-title,
+  .sites-intro p{font-size:16px!important}
+  .command-number strong{font-size:29px!important}
+  .source-card-value{font-size:31px!important}
+  .readiness-number{font-size:43px!important}
+}

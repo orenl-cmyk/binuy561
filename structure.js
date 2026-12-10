@@ -1,6 +1,10 @@
 const DEFAULT_API_BASE = location.protocol === "file:" ? "http://localhost:8080" : location.origin;
 const API_BASE = (new URLSearchParams(location.search).get("api") || DEFAULT_API_BASE).replace(/\/+$/, "");
 const apiUrl = path => API_BASE + (path.startsWith("/") ? path : "/" + path);
+const typographyStylesheet=document.createElement("link");
+typographyStylesheet.rel="stylesheet";
+typographyStylesheet.href="structure-typography.css";
+document.head.appendChild(typographyStylesheet);
 const qs=new URLSearchParams(location.search);
 let ASSETS={};
 function apiBodyError(body){

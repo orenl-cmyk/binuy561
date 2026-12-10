@@ -1,0 +1,67 @@
+/* V32 — proportional readability uplift.
+   Page h1 titles, carousel building names and the selected building h1 retain
+   their current scale; all supporting copy grows while preserving hierarchy. */
+.nav-btn{font-size:18px!important}
+.crumbs{font-size:14px!important}
+.eyebrow{font-size:13px!important}
+.hero p{font-size:20px!important}
+.stat b{font-size:26px!important}
+.stat span{font-size:16px!important}
+.panel-title{font-size:28px!important}
+.panel-sub{font-size:18px!important;line-height:1.55!important}
+.card-title{font-size:16px!important}
+.meta span{font-size:11px!important}
+.floor-slab strong{font-size:15px!important}
+.floor-slab small{font-size:11px!important}
+.inv b{font-size:14px!important}
+.inv small{font-size:11px!important}
+.inventory-type-card b{font-size:17px!important}
+.inventory-type-card span{font-size:14px!important}
+.inventory-tabs button{font-size:15px!important}
+.inventory-table th,.inventory-table td{font-size:15px!important}
+.inventory-table th{font-size:14px!important}
+.inventory-table b{font-size:16px!important}
+.room b{font-size:14px!important}
+.room small{font-size:11px!important}
+.plan-label b{font-size:28px!important}
+.plan-label span{font-size:13px!important}
+.empty{font-size:14px!important}
+.badge{font-size:11px!important}
+.building-info .kind{font-size:17px!important}
+.slide-kpi b{font-size:27px!important}
+.slide-kpi span{font-size:15px!important}
+.carousel-hint{font-size:17px!important}
+.review-summary-title,.review-date-row{font-size:14px!important}
+.building-identity .eyebrow{font-size:16px!important}
+.building-identity .building-kind{font-size:19px!important}
+.building-id{font-size:15px!important}
+.building-fact{font-size:16px!important}
+.building-fact b{font-size:17px!important}
+.building-kpi b{font-size:34px!important}
+.building-kpi span{font-size:17px!important}
+.building-kpi small{font-size:14px!important}
+.room-preview-card b{font-size:17px!important}
+.room-preview-card small,.room-preview-card span{font-size:14px!important}
+.inventory-subject-label{font-size:17px!important}
+.subject-name{font-size:16px!important}
+.subject-count{font-size:14px!important}
+.elevation-toolbar .hint,.elevation-btn{font-size:14px!important}
+.floor-zero-line span{font-size:12px!important}
+.elevation-floor .floor-label{font-size:14px!important}
+.floor-open-action{font-size:13px!important}
+.elevator-floor{font-size:13px!important}
+.elevator-ground:after{font-size:10px!important}
+.rooms-table th,.rooms-table td{font-size:14px!important}
+.rooms-table b{font-size:15px!important}
+.rooms-filter-chip,.rooms-filter-clear{font-size:13px!important}
+
+@media(max-width:520px){
+  .hero p{font-size:18px!important}
+  .panel-title{font-size:24px!important}
+  .panel-sub{font-size:16px!important}
+  .building-kpi b{font-size:24px!important}
+  .building-kpi span{font-size:14px!important}
+  .building-kpi small{font-size:12px!important}
+  .inventory-table th,.inventory-table td,
+  .rooms-table th,.rooms-table td{font-size:13px!important}
+}
