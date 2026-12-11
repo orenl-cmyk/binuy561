@@ -4289,6 +4289,41 @@ table{font-size:10px!important}
   .pipeline-panel .execution-pipeline{padding:7px 12px 11px!important}
 }
 
+/* V35 — keep the building hover card below the map so every marker stays visible. */
+.camp-map{
+  overflow:visible!important;
+}
+.camp-building-preview{
+  position:relative!important;
+  left:auto!important;
+  right:auto!important;
+  top:auto!important;
+  bottom:auto!important;
+  width:min(680px,calc(100% - 36px))!important;
+  margin:12px auto 0!important;
+  transform:translateY(8px)!important;
+  z-index:10!important;
+}
+.camp-building-preview.show{
+  transform:translateY(0)!important;
+  animation:previewBelowMapIn .18s ease-out both!important;
+}
+@keyframes previewBelowMapIn{
+  from{opacity:0;transform:translateY(8px)}
+  to{opacity:1;transform:translateY(0)}
+}
+.camp-map:has(.camp-building-preview.show) > .map-legend{
+  bottom:150px;
+}
+@media(max-width:760px){
+  .camp-building-preview{
+    width:calc(100% - 20px)!important;
+  }
+  .camp-map:has(.camp-building-preview.show) > .map-legend{
+    bottom:178px;
+  }
+}
+
 /* V34 — richer entity pages, shared topic language and cache controls. */
 .entity-page{display:grid;gap:12px}
 .entity-dashboard{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}

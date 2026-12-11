@@ -6219,7 +6219,20 @@ function bindCampusMap(){
     }).filter(Boolean);
 
     let hitboxes=geometry();
-    const refreshRects=()=>{hitboxes=geometry()};
+    let geometryScrollX=window.scrollX;
+    let geometryScrollY=window.scrollY;
+    let geometryStageScroll=stage.scrollLeft;
+    const refreshRects=()=>{
+      hitboxes=geometry();
+      geometryScrollX=window.scrollX;
+      geometryScrollY=window.scrollY;
+      geometryStageScroll=stage.scrollLeft;
+    };
+    const ensureFreshRects=()=>{
+      if(geometryScrollX!==window.scrollX||geometryScrollY!==window.scrollY||geometryStageScroll!==stage.scrollLeft){
+        refreshRects();
+      }
+    };
 
     const clusterMembers=cluster=>{
       return hitboxes.filter(h=>h.cluster===cluster)
@@ -6401,6 +6414,7 @@ function bindCampusMap(){
 
     stage.addEventListener("pointermove",e=>{
       if(editMode || buildingDrag || dragging || e.target.closest?.(".camp-building-preview"))return;
+      ensureFreshRects();
       const activeHit=activeEl?hitboxes.find(h=>h.el===activeEl):null;
       if(activeHit && e.clientX>=activeHit.left-6&&e.clientX<=activeHit.right+6&&e.clientY>=activeHit.top-6&&e.clientY<=activeHit.bottom+6){
         cancelPreviewHide();
@@ -6419,6 +6433,7 @@ function bindCampusMap(){
 
     stage.addEventListener("click",e=>{
       if(editMode||e.target.closest?.(".camp-building-preview")||moved)return;
+      ensureFreshRects();
       const resolved=resolveAt(e.clientX,e.clientY)||activeEl;
       if(!resolved)return;
       openStructure(resolved.dataset.buildingId||"");
@@ -6431,6 +6446,7 @@ function bindCampusMap(){
     stage.scrollLeft=0;
     stage.addEventListener("pointerdown",e=>{
       if(e.target.closest?.(".camp-building-preview"))return;
+      ensureFreshRects();
       if(editMode){
         const el=e.target.closest?.(".real-building")||resolveAt(e.clientX,e.clientY);
         if(!el)return;
@@ -6594,12 +6610,12 @@ function brandedSiteDashboard(){
             <div class="camp-map">
               <div class="camp-map-stage">${campusSvg(m)}</div>
               <div class="camp-building-preview" id="campBuildingPreview"></div>
+              <div class="map-stat">
+                <strong>${sourceStatus("buildings")==="loading" ? "טוען מבנים…" : m.buildings.length+" מבנים"} · ${sourceStatus("rooms")==="loading" ? "טוען חדרים…" : m.rooms.length+" חדרים"}</strong>
+                <span>${sourceStatus("issues")==="loading" ? "תקלות בטעינה" : m.openIssues.length+" תקלות פתוחות"} · ${sourceStatus("paka")==="loading" ? "פק״עות בטעינה" : m.activePaka.length+" פק״עות פעילות"}</span>
+              </div>
+              <div class="map-legend"><span><i style="background:#31a58d"></i>תקין</span><span><i style="background:#ee5662"></i>מוקד תקלה</span><span><i style="background:#f2a62f"></i>בביצוע</span></div>
             </div>
-            <div class="map-stat">
-              <strong>${sourceStatus("buildings")==="loading" ? "טוען מבנים…" : m.buildings.length+" מבנים"} · ${sourceStatus("rooms")==="loading" ? "טוען חדרים…" : m.rooms.length+" חדרים"}</strong>
-              <span>${sourceStatus("issues")==="loading" ? "תקלות בטעינה" : m.openIssues.length+" תקלות פתוחות"} · ${sourceStatus("paka")==="loading" ? "פק״עות בטעינה" : m.activePaka.length+" פק״עות פעילות"}</span>
-            </div>
-            <div class="map-legend"><span><i style="background:#31a58d"></i>תקין</span><span><i style="background:#ee5662"></i>מוקד תקלה</span><span><i style="background:#f2a62f"></i>בביצוע</span></div>
           </section>
           <section class="command-panel pulse-panel">
             <div class="command-head"><div><div class="command-title">דופק האתר</div><div class="command-sub">מדדים מחושבים בלבד · ללא ערכי ברירת מחדל</div></div></div>
