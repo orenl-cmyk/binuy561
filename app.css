@@ -4245,14 +4245,26 @@ table{font-size:10px!important}
 .site-photo-map .map-building-dot{filter:drop-shadow(0 3px 4px rgba(16,59,91,.3))}
 .site-photo-map .map-building-dot .map-dot-halo{stroke:rgba(16,59,91,.2);stroke-width:1.5}
 .site-photo-map .map-building-dot .map-dot-core{stroke:#fff;stroke-width:2}
-.site-photo-map .map-building-dot:hover .map-dot-halo,
-.site-photo-map .map-building-dot.map-hover-active .map-dot-halo{r:18}
-.site-photo-map .map-building-dot:hover .map-dot-core,
-.site-photo-map .map-building-dot.map-hover-active .map-dot-core{r:12}
-.building-preview-dot{
-  width:42px;height:42px;border-radius:50%;display:block;border:7px solid #fff;
-  background:#31a58d;box-shadow:0 5px 16px rgba(16,59,91,.28),0 0 0 1px rgba(16,59,91,.12);
+.site-photo-map .map-dot-number{
+  fill:#fff;font-size:10px;font-weight:900;font-family:Arial,"Noto Sans Hebrew",sans-serif;
+  paint-order:stroke;stroke:rgba(16,59,91,.2);stroke-width:.7px;pointer-events:none;
 }
+.site-photo-map .map-dot-tooltip{
+  opacity:0;visibility:hidden;pointer-events:none;transition:opacity .12s ease;
+}
+.site-photo-map .map-dot-tooltip rect{fill:rgba(16,59,91,.96);stroke:rgba(255,255,255,.92);stroke-width:1.2;filter:drop-shadow(0 7px 12px rgba(16,59,91,.24))}
+.site-photo-map .map-dot-tooltip text{font-family:Arial,"Noto Sans Hebrew",sans-serif;direction:rtl;unicode-bidi:plaintext;pointer-events:none}
+.site-photo-map .map-dot-tooltip-name{fill:#fff;font-size:11px;font-weight:800}
+.site-photo-map .map-dot-tooltip-number{fill:#d9edf4;font-size:9px;font-weight:700}
+.site-photo-map .map-building-dot.map-hover-active .map-dot-tooltip{opacity:1;visibility:visible}
+.site-photo-map .map-building-dot.map-hover-active .map-dot-halo{r:21}
+.site-photo-map .map-building-dot.map-hover-active .map-dot-core{r:15}
+.building-preview-dot{
+  width:50px;height:50px;border-radius:50%;display:grid;place-items:center;border:7px solid #fff;
+  background:#31a58d;box-shadow:0 5px 16px rgba(16,59,91,.28),0 0 0 1px rgba(16,59,91,.12);
+  color:#fff;font-size:12px;font-weight:900;
+}
+.preview-building-number{display:block;margin-top:3px;color:#177ea5;font-size:10px;font-weight:850}
 .building-preview-dot.marker-issue{background:#ee5662}
 .building-preview-dot.marker-work{background:#f2a62f}
 .building-preview-dot.marker-ok{background:#31a58d}

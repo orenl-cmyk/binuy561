@@ -5764,23 +5764,31 @@ async function saveSiteLayout(positions){
     return state.siteLayout;
 }
 
-function buildingLabel(building,index){
+function buildingName(building){
     const clean=v=>v!==undefined&&v!==null&&String(v).trim()!=="" ? String(v).trim() : "";
-    /* These are display fields only. Never use record id as a visible building name. */
-    const name=
+    return (
       clean(building.name) ||
       clean(building.buildingName) ||
       clean(building.structureName) ||
       clean(building.title) ||
       clean(building.label) ||
-      clean(building.text);
-
-    const number=
+      clean(building.text)
+    );
+}
+function buildingNumber(building){
+    const clean=v=>v!==undefined&&v!==null&&String(v).trim()!=="" ? String(v).trim() : "";
+    return (
       clean(building.number) ||
       clean(building.buildingNumber) ||
       clean(building.structureNumber) ||
       clean(building.code) ||
-      clean(building.assetNumber);
+      clean(building.assetNumber)
+    );
+}
+function buildingLabel(building,index){
+    /* These are display fields only. Never use record id as a visible building name. */
+    const name=buildingName(building);
+    const number=buildingNumber(building);
 
     if(name && number && !name.includes(number)) return `${name} · ${number}`;
     if(name) return name;
@@ -5929,18 +5937,30 @@ function photoCampusSvg(m,imageUrl){
       <rect x="4" y="4" width="${W-8}" height="${H-8}" rx="22" fill="url(#sitePhotoShade)" stroke="rgba(255,255,255,.78)" stroke-width="8"/>
       <g class="camp-buildings">${placed.map(p=>{
         const id=esc(p.building.id);
+        const name=buildingName(p.building)||"מבנה ללא שם";
+        const number=buildingNumber(p.building);
         const label=esc(buildingLabel(p.building,p.index));
+        const visibleNumber=esc(number||"—");
+        const tooltipName=esc(name.length>28?name.slice(0,27)+"…":name);
+        const tooltipNumber=esc(number?`מבנה ${number}`:"מספר מבנה לא הוגדר");
+        const tooltipX=p.x<105?105-p.x:(p.x>W-105?W-105-p.x:0);
+        const tooltipY=p.y<90?54:-54;
         const rooms=arr(cache.rooms).filter(r=>String(r.buildingId)===String(p.building.id)).length;
         const floors=arr(cache.floors).filter(f=>String(f.buildingId)===String(p.building.id)).length;
         const issues=arr(cache.issues).filter(i=>String(i.buildingId||i.structureId||"")===String(p.building.id)&&!isClosedIssue(i)).length;
         const paka=arr(cache.paka).filter(item=>String(item.buildingId||"")===String(p.building.id)&&!["סגור","נסגר חשבון","נדחה"].includes(String(item.status||"").trim())).length;
         const marker=issues>0?"issue":(paka>0?"work":"ok");
         const markerColor=marker==="issue"?"#ee5662":marker==="work"?"#f2a62f":"#31a58d";
-        return `<g class="map-building real-building layout-building map-building-dot marker-${marker}" data-building-id="${id}" data-building-label="${label}" data-building-rooms="${rooms}" data-building-floors="${floors}" data-building-issues="${issues}" data-building-paka="${paka}" data-cluster-index="${p.index}" data-layout-x="${p.xPct}" data-layout-y="${p.yPct}" data-map-x="${p.x}" data-map-y="${p.y}" data-map-scale="1" data-ground-y="0" data-map-extent="24" data-map-min-y="24" transform="translate(${p.x} ${p.y})">
-          <title>${label}</title>
-          <circle class="map-dot-halo" cx="0" cy="0" r="15" fill="#fff" fill-opacity=".92"/>
-          <circle class="map-dot-core" cx="0" cy="0" r="10" fill="${markerColor}"/>
-          <circle class="building-hitbox" cx="0" cy="0" r="24" fill="transparent"/>
+        return `<g class="map-building real-building layout-building map-building-dot marker-${marker}" data-building-id="${id}" data-building-name="${esc(name)}" data-building-number="${esc(number)}" data-building-label="${label}" data-building-rooms="${rooms}" data-building-floors="${floors}" data-building-issues="${issues}" data-building-paka="${paka}" data-cluster-index="${p.index}" data-layout-x="${p.xPct}" data-layout-y="${p.yPct}" data-map-x="${p.x}" data-map-y="${p.y}" data-map-scale="1" data-ground-y="0" data-map-extent="30" data-map-min-y="30" transform="translate(${p.x} ${p.y})">
+          <circle class="map-dot-halo" cx="0" cy="0" r="19" fill="#fff" fill-opacity=".94"/>
+          <circle class="map-dot-core" cx="0" cy="0" r="14" fill="${markerColor}"/>
+          <text class="map-dot-number" x="0" y="0" dy=".35em" text-anchor="middle">${visibleNumber}</text>
+          <g class="map-dot-tooltip" transform="translate(${tooltipX} ${tooltipY})" aria-hidden="true">
+            <rect x="-96" y="-22" width="192" height="46" rx="11"/>
+            <text class="map-dot-tooltip-name" x="0" y="-4" text-anchor="middle">${tooltipName}</text>
+            <text class="map-dot-tooltip-number" x="0" y="14" text-anchor="middle">${tooltipNumber}</text>
+          </g>
+          <circle class="building-hitbox" cx="0" cy="0" r="30" fill="transparent"/>
         </g>`;
       }).join("")}</g>
     </svg>`;
@@ -6098,7 +6118,7 @@ function bindCampusMap(){
     let activeCluster=null;
     let clusterCursor=0;
     let dragging=false,startX=0,startScroll=0,moved=false;
-    let editMode=false,buildingDrag=null,editSnapshot=null;
+    let editMode=false,buildingDrag=null,editSnapshot=null,hoverHideTimer=0;
 
     const buildings=[...stage.querySelectorAll(".real-building[data-building-id]")];
     const svg=stage.querySelector("svg");
@@ -6180,6 +6200,8 @@ function bindCampusMap(){
     };
 
     const hidePreview=()=>{
+      window.clearTimeout(hoverHideTimer);
+      hoverHideTimer=0;
       if(activeEl)activeEl.classList.remove("map-hover-active");
       activeEl=null;activeCluster=null;clusterCursor=0;
       window.__siteMapHoverActive=false;
@@ -6191,8 +6213,21 @@ function bindCampusMap(){
       }
     };
 
+    const cancelPreviewHide=()=>{
+      window.clearTimeout(hoverHideTimer);
+      hoverHideTimer=0;
+    };
+
+    const schedulePreviewHide=()=>{
+      cancelPreviewHide();
+      hoverHideTimer=window.setTimeout(()=>{
+        if(!preview.matches(":hover"))hidePreview();
+      },140);
+    };
+
     const showBuilding=(el)=>{
       if(!el)return;
+      cancelPreviewHide();
       if(activeEl)activeEl.classList.remove("map-hover-active");
       activeEl=el;
       activeEl.classList.add("map-hover-active");
@@ -6229,7 +6264,7 @@ function bindCampusMap(){
       visual.className="building-preview-visual";
       if(editable){
         const dotTone=issues>0?"issue":(paka>0?"work":"ok");
-        visual.innerHTML=`<span class="building-preview-dot marker-${dotTone}" aria-hidden="true"></span>`;
+        visual.innerHTML=`<span class="building-preview-dot marker-${dotTone}" aria-hidden="true"><span>${esc(buildingNumber(building)||"—")}</span></span>`;
       }else{
         visual.innerHTML=`<svg viewBox="0 0 125 135" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${previewMarkup}</svg>`;
       }
@@ -6237,7 +6272,10 @@ function bindCampusMap(){
       const copy=document.createElement("div");
       copy.className="building-preview-copy";
       const actualComplexLabel=el.dataset.complexLabel||buildingComplexLabel(building);
-      copy.innerHTML=`<strong>${esc(buildingLabel(building,0))}</strong>
+      const previewName=buildingName(building)||"מבנה ללא שם";
+      const previewNumber=buildingNumber(building);
+      copy.innerHTML=`<strong>${esc(previewName)}</strong>
+        <b class="preview-building-number">${esc(previewNumber?`מבנה ${previewNumber}`:"מספר מבנה לא הוגדר")}</b>
         ${actualComplexLabel?`<b class="preview-complex">מתחם ${esc(actualComplexLabel)}</b>`:""}
         <span>${floors?floors+" קומות":""}${floors&&rooms?" · ":""}${rooms?rooms+" חדרים":""}</span>
         <small>${issues?issues+" תקלות פתוחות":""}${issues&&paka?" · ":""}${paka?paka+" פק״עות פעילות":""}</small>
@@ -6333,14 +6371,21 @@ function bindCampusMap(){
 
     stage.addEventListener("pointermove",e=>{
       if(editMode || buildingDrag || dragging || e.target.closest?.(".camp-building-preview"))return;
+      const activeHit=activeEl?hitboxes.find(h=>h.el===activeEl):null;
+      if(activeHit && e.clientX>=activeHit.left-6&&e.clientX<=activeHit.right+6&&e.clientY>=activeHit.top-6&&e.clientY<=activeHit.bottom+6){
+        cancelPreviewHide();
+        return;
+      }
       const resolved=resolveAt(e.clientX,e.clientY);
-      if(resolved && resolved!==activeEl)showBuilding(resolved);
+      if(resolved){
+        if(resolved!==activeEl)showBuilding(resolved);
+        else cancelPreviewHide();
+      }else if(activeEl){
+        schedulePreviewHide();
+      }
     });
 
-    stage.addEventListener("pointerleave",e=>{
-      if(preview.matches(":hover"))return;
-      hidePreview();
-    });
+    stage.addEventListener("pointerleave",schedulePreviewHide);
 
     stage.addEventListener("click",e=>{
       if(editMode||e.target.closest?.(".camp-building-preview")||moved)return;
@@ -6350,8 +6395,8 @@ function bindCampusMap(){
     });
 
     /* Preview remains interactive, so the cluster arrows can be used. */
-    preview.addEventListener("pointerenter",()=>{window.__siteMapHoverActive=true});
-    preview.addEventListener("pointerleave",hidePreview);
+    preview.addEventListener("pointerenter",()=>{cancelPreviewHide();window.__siteMapHoverActive=true});
+    preview.addEventListener("pointerleave",schedulePreviewHide);
 
     stage.scrollLeft=0;
     stage.addEventListener("pointerdown",e=>{
