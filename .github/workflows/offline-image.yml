@@ -25,7 +25,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
-      - run: bash -n offline/install.sh offline/rollback.sh
+      - run: bash -n offline/install.sh offline/rollback.sh offline/update-image.sh
       - id: meta
         name: Resolve package version
         shell: bash
@@ -53,9 +53,20 @@ jobs:
           printf '%s\n' "localhost/simply-sites:${{ steps.meta.outputs.version }}" > offline-artifact/IMAGE_REF
           printf '%s\n' "${{ steps.meta.outputs.version }}" > offline-artifact/VERSION
           (cd offline-artifact && sha256sum simply-sites-image-amd64.tar.gz > SHA256SUMS)
+          cp offline/INSTALL-IMAGE.cmd offline-artifact/
+          cp offline/update-image.sh offline-artifact/
+          cp offline/AUTO-UPDATE-README-HE.txt offline-artifact/
+          (
+            cd offline-artifact
+            zip -9 "Simply-Sites-RED-Image-${{ steps.meta.outputs.version }}.zip" \
+              VERSION IMAGE_REF SHA256SUMS simply-sites-image-amd64.tar.gz
+            sha256sum "Simply-Sites-RED-Image-${{ steps.meta.outputs.version }}.zip" \
+              > PACKAGE-SHA256.txt
+            rm VERSION IMAGE_REF SHA256SUMS simply-sites-image-amd64.tar.gz
+          )
       - uses: actions/upload-artifact@v4
         with:
-          name: simply-sites-offline-image-amd64-${{ steps.meta.outputs.version }}
+          name: Simply-Sites-RED-Auto-Updater-${{ steps.meta.outputs.version }}
           path: offline-artifact/
           if-no-files-found: error
           retention-days: 14

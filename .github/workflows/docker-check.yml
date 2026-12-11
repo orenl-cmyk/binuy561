@@ -20,7 +20,7 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm test
-      - run: bash -n offline/install.sh offline/rollback.sh
+      - run: bash -n offline/install.sh offline/rollback.sh offline/update-image.sh
       - run: docker build --tag binuy561:${{ github.sha }} .
       - name: Validate proxy and Compose configuration
         env:
