@@ -18,6 +18,29 @@ const url = (value, fallback, { allowInsecureHttp = false } = {}) => {
   return parsed.toString();
 };
 
+const frameAncestors = (value) => {
+  const raw = String(value || "").trim();
+  if (!raw) return Object.freeze(["'self'"]);
+
+  const sources = raw.split(/[\s,]+/).filter(Boolean);
+  if (sources.includes("*")) {
+    if (sources.length > 1) throw new Error("FRAME_ANCESTORS * cannot be combined with other sources");
+    return Object.freeze(["*"]);
+  }
+
+  const validKeyword = new Set(["'self'", "'none'"]);
+  const validOrigin = /^https:\/\/(?:\*\.)?(?:[a-z0-9-]+\.)*[a-z0-9-]+(?::\d{1,5})?$/i;
+  for (const source of sources) {
+    if (!validKeyword.has(source) && !validOrigin.test(source)) {
+      throw new Error(`Invalid FRAME_ANCESTORS source: ${source}`);
+    }
+  }
+  if (sources.includes("'none'") && sources.length > 1) {
+    throw new Error("FRAME_ANCESTORS 'none' cannot be combined with other sources");
+  }
+  return Object.freeze(sources);
+};
+
 export function loadConfig(env = process.env) {
   const allowInsecureOrigamiHttp = boolean(env.ALLOW_INSECURE_ORIGAMI_HTTP, false);
   return Object.freeze({
@@ -43,6 +66,7 @@ export function loadConfig(env = process.env) {
     maxRequestBodyBytes: integer(env.MAX_REQUEST_BODY_BYTES, 65536, 1024, 1048576),
     maxFileBytes: integer(env.MAX_FILE_BYTES, 20971520, 1024, 104857600),
     allowedOrigin: String(env.APP_ALLOWED_ORIGIN || ""),
+    frameAncestors: frameAncestors(env.FRAME_ANCESTORS),
     siteAccessToken: String(env.SITE_ACCESS_TOKEN || ""),
     allowAnonymousAccess: boolean(env.ALLOW_ANONYMOUS_ACCESS, false),
     localAssetsDir: String(env.LOCAL_ASSETS_DIR || ""),
@@ -55,6 +79,7 @@ export function configStatus(config) {
     configured: Boolean(config.origamiUsername && config.origamiApiSecret),
     accessConfigured: Boolean(config.allowAnonymousAccess || config.siteAccessToken),
     accessMode: config.allowAnonymousAccess ? "internal_anonymous" : "private_link",
+    embeddingMode: config.frameAncestors.includes("*") ? "public" : "restricted",
     entityEndpoint: new URL(config.origamiEntityApiUrl).origin,
     sitesEntity: config.sitesEntity
   };

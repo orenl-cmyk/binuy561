@@ -56,10 +56,12 @@ function createCache() {
 
 function securityHeaders(response, request, config) {
   response.setHeader("X-Content-Type-Options", "nosniff");
-  response.setHeader("X-Frame-Options", "SAMEORIGIN");
+  const frameAncestors = config.frameAncestors.join(" ");
+  if (frameAncestors === "'self'") response.setHeader("X-Frame-Options", "SAMEORIGIN");
+  if (frameAncestors === "'none'") response.setHeader("X-Frame-Options", "DENY");
   response.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   response.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
-  response.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'");
+  response.setHeader("Content-Security-Policy", `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors ${frameAncestors}`);
   if (String(request.headers["x-forwarded-proto"] || "").toLowerCase() === "https") {
     response.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   }

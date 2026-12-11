@@ -104,6 +104,27 @@ test("allows direct URL access only when internal anonymous mode is explicitly e
   }, { NODE_ENV: "production", ALLOW_ANONYMOUS_ACCESS: "true" });
 });
 
+test("allows public iframe embedding only when explicitly enabled", async () => {
+  await withServer(async (base) => {
+    const page = await fetch(`${base}/`, { headers: { Accept: "text/html" } });
+    assert.equal(page.status, 200);
+    assert.equal(page.headers.get("x-frame-options"), null);
+    assert.match(page.headers.get("content-security-policy"), /frame-ancestors \*/);
+  }, {
+    NODE_ENV: "production",
+    ALLOW_ANONYMOUS_ACCESS: "true",
+    FRAME_ANCESTORS: "*"
+  });
+});
+
+test("keeps iframe embedding same-origin by default", async () => {
+  await withServer(async (base) => {
+    const health = await fetch(`${base}/health`);
+    assert.equal(health.headers.get("x-frame-options"), "SAMEORIGIN");
+    assert.match(health.headers.get("content-security-policy"), /frame-ancestors 'self'/);
+  });
+});
+
 test("serves asset metadata and files only from local storage", async () => {
   const id = "e".repeat(24);
   await withServer(async (base) => {

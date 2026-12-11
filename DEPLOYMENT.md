@@ -47,6 +47,19 @@ GET /siteP?siteId=<id>      -> ממשק HTML, לא Payload
 6. פתחו ב־Cloud Firewall רק את HTTP/80 ו־HTTPS/443 לציבור. אין לפתוח את פורט `8080`.
 7. הריצו פעם אחת `docker compose --profile tools run --rm assets-sync`. הקבצים יישמרו ב־`local-assets/` ויישארו זמינים בין בניות ואתחולים ללא קריאות נוספות ל־Origami.
 
+## פרסום ציבורי והטמעה ב־iframe
+
+לכניסה ישירה ללא קישור פרטי ולהטמעה מכל אתר הגדירו ב־`.env`:
+
+```text
+ALLOW_ANONYMOUS_ACCESS=true
+FRAME_ANCESTORS=*
+```
+
+לאחר השינוי בנו והפעילו מחדש את השירות. אין צורך לפתוח את פורט 8080;
+הגישה הציבורית נשארת דרך HTTPS בפורט 443. אם ידועים מראש האתרים המארחים,
+עדיף להחליף את `*` ברשימת כתובות HTTPS המופרדות ברווחים.
+
 ## Rollback
 
 App Platform שומר גרסאות קודמות ויכול לחזור ל־deployment קודם. ב־Droplet תייגו את ה־image או את commit ה־Git לפני שדרוג והחזירו אותו במקרה הצורך.
