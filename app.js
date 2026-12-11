@@ -160,6 +160,8 @@ const state = {
 
     openCommand:null,
 
+    siteImageFailedKey:"",
+
     siteLayout:{
         siteId:"",
         positions:{},
@@ -798,6 +800,8 @@ function renderSites(){
 
     state.site =
         null;
+
+    state.siteImageFailedKey="";
 
 
     const pikuds =
@@ -1509,6 +1513,8 @@ async function openSite(siteId){
 
     if(!state.site)
         return;
+
+    state.siteImageFailedKey="";
 
     state.siteLayout={
         siteId:String(state.site.id||""),
@@ -5714,14 +5720,26 @@ function siteDetailsPanel(){
     return `<section class="command-panel site-details-panel"><div class="command-head"><div><div class="command-title">פרטי המחנה</div><div class="command-sub">המידע הקיים במקור הנתונים</div></div></div><div class="site-details-grid">${rows.map(([label,value])=>`<div><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join("")}</div></section>`;
 }
 
-function siteMapImageUrl(site=state.site){
+function siteMapImageFileId(site=state.site){
     const image=site?.image;
     const fileId=typeof image==="object"
       ? String(image?.file_id||image?.fileId||image?.id||"").trim()
       : String(image||"").trim();
-    return /^[a-f0-9]{24}$/i.test(fileId)
-      ? apiUrl("/assets/file/")+encodeURIComponent(fileId)
-      : "";
+    return /^[a-f0-9]{24}$/i.test(fileId)?fileId:"";
+}
+
+function siteMapImageKey(site=state.site){
+    const siteId=String(site?.id||"").trim();
+    const fileId=siteMapImageFileId(site);
+    return /^[a-f0-9]{24}$/i.test(siteId)&&fileId?`${siteId}:${fileId}`:"";
+}
+
+function siteMapImageUrl(site=state.site){
+    const siteId=String(site?.id||"").trim();
+    const fileId=siteMapImageFileId(site);
+    const imageKey=siteMapImageKey(site);
+    if(!imageKey||state.siteImageFailedKey===imageKey)return "";
+    return apiUrl(`/api/sites/${encodeURIComponent(siteId)}/image?v=${encodeURIComponent(fileId)}`);
 }
 
 function siteLayoutPath(siteId){
@@ -5933,7 +5951,7 @@ function photoCampusSvg(m,imageUrl){
     return `<svg class="site-photo-map" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="מפת אתר על גבי תמונת האתר עם ${buildings.length} מבנים">
       <defs><linearGradient id="sitePhotoShade" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".04"/><stop offset="1" stop-color="#103b5b" stop-opacity=".14"/></linearGradient></defs>
       <rect width="${W}" height="${H}" rx="24" fill="#edf4f6"/>
-      <image href="${esc(imageUrl)}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="xMidYMid slice"/>
+      <image data-site-map-image data-image-key="${esc(siteMapImageKey())}" href="${esc(imageUrl)}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="xMidYMid slice"/>
       <rect x="4" y="4" width="${W-8}" height="${H-8}" rx="22" fill="url(#sitePhotoShade)" stroke="rgba(255,255,255,.78)" stroke-width="8"/>
       <g class="camp-buildings">${placed.map(p=>{
         const id=esc(p.building.id);
@@ -6123,6 +6141,15 @@ function bindCampusMap(){
     const buildings=[...stage.querySelectorAll(".real-building[data-building-id]")];
     const svg=stage.querySelector("svg");
     const editable=Boolean(svg?.classList.contains("site-photo-map"));
+    const siteImage=stage.querySelector("[data-site-map-image]");
+    if(siteImage){
+      const imageKey=String(siteImage.dataset.imageKey||"");
+      siteImage.addEventListener("error",()=>{
+        if(!imageKey||state.siteImageFailedKey===imageKey)return;
+        state.siteImageFailedKey=imageKey;
+        requestAnimationFrame(()=>safeRenderSiteDashboard("site image fallback"));
+      },{once:true});
+    }
 
     const mapPoint=e=>{
       const rect=svg.getBoundingClientRect();
@@ -6833,7 +6860,10 @@ window.addEventListener("popstate",()=>{
         return;
     }
     const site=state.sites.find(item=>String(item.id)===String(siteId));
-    if(site) state.site=site;
+    if(site && String(state.site?.id||"")!==String(site.id)){
+        state.site=site;
+        state.siteImageFailedKey="";
+    }
     if(state.site) renderScreen(params.get("view")||"site");
 });
 

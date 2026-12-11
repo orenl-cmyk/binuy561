@@ -15,6 +15,7 @@
 ## חוזה API
 
 - `GET /api/sites`
+- `GET /api/sites/:siteId/image` — תמונת האתר הדינמית מרשומת האתר, ללא חשיפת סודות Origami
 - `POST /sites/getMore`
 - `GET /assets`
 - `GET /assets/file/:id`
@@ -36,7 +37,7 @@
 
 ## Assets מקומיים
 
-קובצי המיתוג והמבנים נשמרים ב־`local-assets/` על ה־Droplet ומוגשים מהדיסק המקומי. Origami אינו נקרא בזמן הצגת תמונות. סנכרון יזום מתבצע בלבד באמצעות `docker compose --profile tools run --rm assets-sync`; המניפסט נכתב רק לאחר שכל הקבצים הורדו בהצלחה.
+קובצי המיתוג, האייקונים ואיורי המבנים נשמרים ב־`local-assets/` ומוגשים מהדיסק המקומי. תמונות האתרים אינן מסונכרנות לתיקייה זו: הן נקראות בזמן אמת לפי הקובץ המקושר בכל רשומת אתר, דרך Proxy מאומת באותו Origin. כך החלפת תמונה ברשומה אינה דורשת בנייה או סנכרון Assets. סנכרון הנכסים היציבים מתבצע באמצעות `docker compose --profile tools run --rm assets-sync`.
 
 ## הפעלה מקומית עם Node.js
 

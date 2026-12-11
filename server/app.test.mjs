@@ -14,7 +14,12 @@ const siteBody = {
       field_groups: [{
         field_group_name: "כללי",
         fields_data: {
-          name: { field_data_name: "fld_name", field_name: "שם", value: "ציפורית" }
+          name: { field_data_name: "fld_name", field_name: "שם", value: "ציפורית" },
+          image: {
+            field_data_name: "fld_image",
+            field_name: "תמונת האתר",
+            value: { file_id: "bbbbbbbbbbbbbbbbbbbbbbbb", file_name: "site.png" }
+          }
         }
       }]
     }
@@ -72,9 +77,22 @@ test("serves health, UI and direct Origami-backed sites from one origin", async 
     assert.equal(sitesResponse.status, 200);
     assert.equal(sites.sites[0].name, "ציפורית");
 
+    const image = await fetch(`${base}/api/sites/698de143d2ae1c7ab501a111/image`);
+    assert.equal(image.status, 200);
+    assert.equal(image.headers.get("content-type"), "image/png");
+    assert.equal(await image.text(), "image");
+
     const page = await fetch(`${base}/siteP?siteId=698de143d2ae1c7ab501a111`);
     assert.equal(page.status, 200);
     assert.match(await page.text(), /<title>מרחב בינוי<\/title>/);
+  });
+});
+
+test("does not expose a generic Origami file proxy for site images", async () => {
+  await withServer(async (base) => {
+    const response = await fetch(`${base}/api/sites/${"a".repeat(24)}/image`);
+    assert.equal(response.status, 404);
+    assert.equal((await response.json()).error.code, "site_image_not_found");
   });
 });
 

@@ -233,6 +233,15 @@ export function createAppServer({
   if (!config || !origamiClient) throw new Error("config and origamiClient are required");
   const cache = createCache();
   const layoutStore = createLayoutStore({ directory: layoutsDir });
+  const loadSites = () => cache.get("sites", config.sitesCacheTtlMs, async () => {
+    const upstream = await origamiClient.queryEntity({ entity: config.sitesEntity, count: 500 });
+    const instances = extractInstances(upstream);
+    const result = transformSites(upstream);
+    if (instances.length && result.length !== instances.length) {
+      throw new UpstreamError("Origami site transformation was incomplete");
+    }
+    return result;
+  });
 
   const server = createServer(async (request, response) => {
     const requestId = randomUUID();
@@ -267,16 +276,39 @@ export function createAppServer({
       }
 
       if (request.method === "GET" && url.pathname === "/api/sites") {
-        const sites = await cache.get("sites", config.sitesCacheTtlMs, async () => {
-          const upstream = await origamiClient.queryEntity({ entity: config.sitesEntity, count: 500 });
-          const instances = extractInstances(upstream);
-          const result = transformSites(upstream);
-          if (instances.length && result.length !== instances.length) {
-            throw new UpstreamError("Origami site transformation was incomplete");
-          }
-          return result;
+        json(response, 200, { sites: await loadSites() });
+        return;
+      }
+
+      const siteImageMatch = url.pathname.match(/^\/api\/sites\/([a-f0-9]{24})\/image$/i);
+      if (siteImageMatch && (request.method === "GET" || request.method === "HEAD")) {
+        const siteId = siteImageMatch[1];
+        const site = (await loadSites()).find((item) => String(item.id) === siteId);
+        const fileId = String(site?.image?.file_id || "");
+        if (!FILE_ID_PATTERN.test(fileId)) {
+          const error = new Error("The site has no available image");
+          error.statusCode = 404;
+          error.code = "site_image_not_found";
+          throw error;
+        }
+        const image = await cache.get(
+          `site-image:${fileId}`,
+          Math.min(Number(config.assetsCacheTtlMs) || 60000, 60000),
+          () => origamiClient.fetchFile(fileId)
+        );
+        const contentType = String(image.contentType || "").toLowerCase();
+        if (!contentType.startsWith("image/")) {
+          const error = new Error("The site file is not an image");
+          error.statusCode = 415;
+          error.code = "invalid_site_image";
+          throw error;
+        }
+        response.writeHead(200, {
+          "Content-Type": contentType,
+          "Content-Length": image.buffer.length,
+          "Cache-Control": "private, max-age=60"
         });
-        json(response, 200, { sites });
+        response.end(request.method === "HEAD" ? undefined : image.buffer);
         return;
       }
 
