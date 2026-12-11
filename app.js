@@ -6257,6 +6257,9 @@ function bindCampusMap(){
       cancelPreviewHide();
       if(activeEl)activeEl.classList.remove("map-hover-active");
       activeEl=el;
+      /* SVG paints siblings in document order. Move the active marker to the
+         end so its name tooltip stays above every nearby marker. */
+      activeEl.parentNode?.append(activeEl);
       activeEl.classList.add("map-hover-active");
       activeCluster=Number(el.dataset.clusterIndex||0);
       const members=clusterMembers(activeCluster);
