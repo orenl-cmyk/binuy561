@@ -70,7 +70,7 @@ echo OpenSSH may now request the SSH password or key confirmation.
 echo Preparing the dedicated Simply Sites update folder...
 ssh.exe -p "%SSH_PORT%" "%SSH_USER%@%SERVER%" "rm -rf -- '%REMOTE_DIR%' && mkdir -p -- '%REMOTE_DIR%' && chmod 700 -- '%REMOTE_ROOT%' '%REMOTE_DIR%'" || goto :remote_prepare_error
 
-echo Uploading the signed image package...
+echo Uploading the verified image package...
 scp.exe -P "%SSH_PORT%" ^
   "%LOCAL_PAYLOAD%\VERSION" ^
   "%LOCAL_PAYLOAD%\IMAGE_REF" ^
@@ -107,7 +107,7 @@ goto :failed
 :update_error
 echo.
 echo ERROR: The server update failed. See the message above.
-echo The updater attempted to restore the previous Simply Sites image.
+echo Check the explicit ROLLBACK OK, WARNING, FAILED or NOT REQUIRED line above.
 goto :failed
 
 :remote_prepare_error

@@ -4,35 +4,82 @@ set -u
 PRODUCT="binuy561"
 SERVICE="simply-sites"
 PAYLOAD_DIR="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
-CONFIG_DIR="/etc/simply-sites"
+CONFIG_DIR="${SIMPLY_SITES_CONFIG_DIR:-/etc/simply-sites}"
 ENV_FILE="$CONFIG_DIR/simply-sites.env"
 SERVICE_CONF="$CONFIG_DIR/service.conf"
 IMAGE_CURRENT="localhost/simply-sites:current"
 IMAGE_PREVIOUS="localhost/simply-sites:previous"
+HEALTH_ATTEMPTS="${SIMPLY_SITES_HEALTH_ATTEMPTS:-20}"
 rollback_armed=false
 
 info() { printf '\n== %s ==\n' "$*"; }
 require_command() {
-  command -v "$1" >/dev/null 2>&1 || {
-    printf 'ERROR: Required command is missing: %s\n' "$1" >&2
-    exit 1
-  }
+  command -v "$1" >/dev/null 2>&1 || fail "Required command is missing: $1"
+}
+wait_for_health() {
+  local base="$1" attempts="$2" label="$3" attempt
+  for attempt in $(seq 1 "$attempts"); do
+    if curl --fail --silent --show-error --max-time 2 "$base/health" >/dev/null 2>&1; then
+      printf '%s: HTTP 200 (attempt %s/%s)\n' "$label" "$attempt" "$attempts"
+      return 0
+    fi
+    if [ "$attempt" -eq 1 ] || [ $((attempt % 5)) -eq 0 ]; then
+      printf '%s: waiting (attempt %s/%s)\n' "$label" "$attempt" "$attempts"
+    fi
+    sleep 1
+  done
+  printf '%s: FAILED after %s attempts\n' "$label" "$attempts" >&2
+  return 1
 }
 rollback() {
   [ "$rollback_armed" = true ] || return 0
+  rollback_armed=false
   printf '\nRestoring the previous Simply Sites image...\n' >&2
-  podman image exists "$IMAGE_PREVIOUS" >/dev/null 2>&1 || return 0
-  podman tag "$IMAGE_PREVIOUS" "$IMAGE_CURRENT" >/dev/null 2>&1 || return 0
-  systemctl restart "$SERVICE" >/dev/null 2>&1 || true
+  if ! podman image exists "$IMAGE_PREVIOUS" >/dev/null 2>&1; then
+    printf 'ROLLBACK FAILED: previous image is not available.\n' >&2
+    return 0
+  fi
+  if ! podman tag "$IMAGE_PREVIOUS" "$IMAGE_CURRENT" >/dev/null 2>&1; then
+    printf 'ROLLBACK FAILED: could not restore the previous image tag.\n' >&2
+    return 0
+  fi
+  if ! systemctl restart "$SERVICE" >/dev/null 2>&1; then
+    printf 'ROLLBACK FAILED: previous image was restored, but the service did not restart.\n' >&2
+    return 0
+  fi
+  if [ -n "${listen_port:-}" ] && wait_for_health "http://127.0.0.1:$listen_port" "$HEALTH_ATTEMPTS" "Rollback health"; then
+    printf 'ROLLBACK OK: previous image restored and health returned HTTP 200.\n' >&2
+  else
+    printf 'ROLLBACK WARNING: previous image was restored, but health was not confirmed.\n' >&2
+  fi
 }
 fail() {
   printf 'ERROR: %s\n' "$*" >&2
-  rollback
+  if [ "$rollback_armed" = true ]; then
+    rollback
+  else
+    printf 'ROLLBACK NOT REQUIRED: the new image was not activated.\n' >&2
+  fi
   exit 1
 }
+handle_signal() {
+  local signal="$1"
+  printf 'ERROR: Update interrupted by signal %s.\n' "$signal" >&2
+  if [ "$rollback_armed" = true ]; then
+    rollback
+  else
+    printf 'ROLLBACK NOT REQUIRED: the new image was not activated.\n' >&2
+  fi
+  exit 130
+}
+
+trap 'handle_signal HUP' HUP
+trap 'handle_signal INT' INT
+trap 'handle_signal TERM' TERM
 
 [ "$(id -u)" -eq 0 ] || fail "Run this updater as root or through sudo."
-for command in podman systemctl curl sha256sum awk grep sort seq tr; do require_command "$command"; done
+[[ "$HEALTH_ATTEMPTS" =~ ^[1-9][0-9]*$ ]] || fail "SIMPLY_SITES_HEALTH_ATTEMPTS must be a positive integer."
+for command in podman systemctl curl sha256sum awk grep sort seq sleep tr; do require_command "$command"; done
 
 for file in VERSION IMAGE_REF SHA256SUMS simply-sites-image-amd64.tar.gz; do
   [ -f "$PAYLOAD_DIR/$file" ] || fail "Package file is missing: $file"
@@ -57,7 +104,6 @@ listen_port="$(awk -F= '$1 == "LISTEN_PORT" {print $2; exit}' "$SERVICE_CONF")"
 
 info "Loading Simply Sites image $VERSION"
 podman tag "$IMAGE_CURRENT" "$IMAGE_PREVIOUS" || fail "Could not preserve the current image for rollback."
-rollback_armed=true
 podman load -i "$PAYLOAD_DIR/simply-sites-image-amd64.tar.gz" || fail "Could not load the new image."
 podman image exists "$IMAGE_REF" >/dev/null 2>&1 || fail "Loaded image was not found: $IMAGE_REF"
 
@@ -69,19 +115,12 @@ image_arch="$(podman image inspect "$IMAGE_REF" --format '{{.Architecture}}' 2>/
 [ "$image_arch" = "amd64" ] || fail "The image architecture is $image_arch; amd64 is required."
 
 podman tag "$IMAGE_REF" "$IMAGE_CURRENT" || fail "Could not activate the new image tag."
+rollback_armed=true
 systemctl restart "$SERVICE" || fail "Could not restart $SERVICE."
 
 base="http://127.0.0.1:$listen_port"
 info "Checking the existing service endpoint"
-healthy=false
-for _ in $(seq 1 60); do
-  if curl --fail --silent --show-error --max-time 3 "$base/health" >/dev/null 2>&1; then
-    healthy=true
-    break
-  fi
-  sleep 1
-done
-[ "$healthy" = true ] || fail "Health check failed after the image update."
+wait_for_health "$base" "$HEALTH_ATTEMPTS" "New image health" || fail "Health check failed after the image update."
 
 auth_args=()
 allow_anonymous="$(awk -F= '$1 == "ALLOW_ANONYMOUS_ACCESS" {sub(/^[^=]*=/, ""); print; exit}' "$ENV_FILE")"
