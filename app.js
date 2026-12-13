@@ -1912,6 +1912,76 @@ function issuesHeroVisual(){
 }
 
 
+function treatmentsHeroVisual(){
+
+    return illustratedHeroVisual(
+        "treatments-hero.png",
+        "hero-treatments-art"
+    );
+
+}
+
+
+function reviewsHeroVisual(){
+
+    return illustratedHeroVisual(
+        "reviews-hero.png",
+        "hero-reviews-art"
+    );
+
+}
+
+
+function maintenanceHeroVisual(){
+
+    return illustratedHeroVisual(
+        "maintenance-hero.png",
+        "hero-maintenance-art"
+    );
+
+}
+
+
+function projectsHeroVisual(){
+
+    return illustratedHeroVisual(
+        "projects-hero.png",
+        "hero-projects-art"
+    );
+
+}
+
+
+function budgetExecutionHeroVisual(){
+
+    return illustratedHeroVisual(
+        "budget-hero.png",
+        "hero-budget-art"
+    );
+
+}
+
+
+function workOrdersHeroVisual(){
+
+    return illustratedHeroVisual(
+        "work-orders-hero.png",
+        "hero-work-orders-art"
+    );
+
+}
+
+
+function scheduleHeroVisual(){
+
+    return illustratedHeroVisual(
+        "schedule-hero.png",
+        "hero-schedule-art"
+    );
+
+}
+
+
 /* =========================================================
    DASHBOARD
    ========================================================= */
@@ -4625,10 +4695,7 @@ function renderTreatments(){
                 "treatments",
                 "טיפולים",
                 state.site.name,
-                `
-                    <div class="tool-screw">
-                    </div>
-                `
+                treatmentsHeroVisual()
             )
         }
 
@@ -4739,7 +4806,7 @@ function renderReviews(){
         return item.nextReviewDate||item.nextReview||linked?.nextReviewDate||linked?.nextReview||"";
     };
     renderShell(`<div class="entity-page reviews-page">
-        ${hero("reviews","ביקורות",state.site.name,`<div class="scan-plan"></div>`)}
+        ${hero("reviews","ביקורות",state.site.name,reviewsHeroVisual())}
         <section class="kpis compact-kpis">
             ${kpiStatic("כל הביקורות",items.length)}${kpiStatic("ביקורות השנה",reviewsThisYear)}${kpiStatic("ממצאים",findingCount)}${kpiStatic("אובייקטים שנבדקו",reviewObjects)}
         </section>
@@ -4830,7 +4897,7 @@ function renderMaintenance(){
         return {...contract,id:contract.key,direct,serviceType:direct?.responseType||contract.serviceType,contractorName:direct?.contractorName||"",linkedBudget,linkedWithdrawals,linkedPaka,expiryTs,remaining,status};
     });
     renderShell(`<div class="entity-page maintenance-page">
-        ${hero("maintenance","מענה אחזקה",state.site.name,inventoryHeroVisual())}
+        ${hero("maintenance","מענה אחזקה",state.site.name,maintenanceHeroVisual())}
         ${entityFilterBar("maintenanceFilters",{
             search:"נושא, חוזה, תיק עבודה או פק״ע",
             selects:[
@@ -6782,7 +6849,7 @@ function renderSiteSchedule(){
     state.screen="schedule";
     ensureBrandFloatLayer();
     renderShell(`
-      ${hero("site",`לוח זמנים - ${state.site.name}`,`פרויקטים · פק״עות · אבני דרך · טיפולים · ביקורות${scheduleIncludeIssues?" · תקלות":""}`)}
+      ${hero("site",`לוח זמנים - ${state.site.name}`,`פרויקטים · פק״עות · אבני דרך · טיפולים · ביקורות${scheduleIncludeIssues?" · תקלות":""}`,scheduleHeroVisual())}
       <div class="site-command schedule-screen">
         ${siteTimelinePanel(true)}
       </div>
@@ -6913,7 +6980,7 @@ function renderProjects(){
     const byStatus=groupDistribution(items,item=>item.status||"לא הוגדר");
     const byBudget=groupDistribution(items,item=>item.name,item=>item.budget);
     renderShell(`<div class="entity-page projects-page">
-        ${hero("buildings","פרויקטים",state.site.name,buildingHeroVisual())}
+        ${hero("buildings","פרויקטים",state.site.name,projectsHeroVisual())}
         <section class="kpis compact-kpis">
             ${kpiStatic("פרויקטים",items.length)}${kpiStatic("פעילים",active.length)}${kpiStatic("באיחור",items.filter(item=>item.overdue).length)}${kpiStatic("תקציב משויך",moneyShort(totalBudget))}
         </section>
@@ -6942,7 +7009,7 @@ function renderPaka(){
     state.screen="paka";
     const items=arr(getCache().paka);
     renderShell(`<div class="entity-page paka-page">
-        ${hero("treatments","פקודות עבודה",state.site.name,inventoryHeroVisual())}
+        ${hero("treatments","פקודות עבודה",state.site.name,workOrdersHeroVisual())}
         ${entityFilterBar("pakaFilters",{search:"פקודה, פרויקט או תיאור",selects:[
             {key:"status",label:"סטטוס",values:items.map(x=>x.status)},
             {key:"subject",label:"נושא",values:items.map(x=>x.subjectName)},
@@ -6978,7 +7045,7 @@ function renderBudget(){
         {key:"month",label:"חודש",values:[...d,...w].map(monthFilter)}
     ]};
     renderShell(`<div class="entity-page budget-page">
-        ${hero("maintenance","תקציב וביצוע",state.site.name,inventoryHeroVisual())}
+        ${hero("maintenance","תקציב וביצוע",state.site.name,budgetExecutionHeroVisual())}
         <section class="kpis compact-kpis">${kpiStatic("תקציב",moneyShort(t.approved))}${kpiStatic("הוצאות",moneyShort(t.drawn))}${kpiStatic("יתרה",moneyShort(t.remaining))}${kpiStatic("רשומות הוצאה",w.length)}</section>
         <section class="entity-dashboard budget-dashboard">
             ${pieWidget("הוצאות לפי פרויקט","חלוקת ההוצאה בפועל",projectSpend)}

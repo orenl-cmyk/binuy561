@@ -1508,6 +1508,19 @@ button{
     width:min(450px,40vw);
 }
 
+.hero-treatments-art,
+.hero-reviews-art,
+.hero-maintenance-art,
+.hero-projects-art,
+.hero-budget-art,
+.hero-work-orders-art{
+    width:min(450px,40vw);
+}
+
+.hero-schedule-art{
+    width:min(470px,42vw);
+}
+
 
 /* =========================================================
    INVENTORY HERO / SYSTEMS
