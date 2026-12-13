@@ -361,7 +361,7 @@ async function fetchSourceLegacy(
 
     const response =
         await fetch(
-            apiUrl("/sites/getMore"),
+            apiUrl("/api/sites/getMore"),
             {
                 method:"POST",
 
@@ -5364,7 +5364,7 @@ async function fetchSource(source, skip = 0, count = SITEP_DEFAULT_PAGE_SIZE, on
             sitepActiveControllers.add(controller);
 
             try{
-                return await fetch(apiUrl("/sites/getMore"), {
+                return await fetch(apiUrl("/api/sites/getMore"), {
                     method: "POST",
                     headers: {
                         "Content-Type": "application/json"

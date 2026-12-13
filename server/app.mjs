@@ -280,7 +280,7 @@ export function createAppServer({
         return;
       }
 
-      const siteImageMatch = url.pathname.match(/^\/api\/sites\/([a-f0-9]{24})\/image$/i);
+      const siteImageMatch = url.pathname.match(/^\/api\/sites\/([a-f0-9]{24})\/image\/?$/i);
       if (siteImageMatch && (request.method === "GET" || request.method === "HEAD")) {
         const siteId = siteImageMatch[1];
         const site = (await loadSites()).find((item) => String(item.id) === siteId);
@@ -312,7 +312,7 @@ export function createAppServer({
         return;
       }
 
-      const layoutMatch = url.pathname.match(/^\/api\/sites\/([a-f0-9]{24})\/layout$/i);
+      const layoutMatch = url.pathname.match(/^\/api\/sites\/([a-f0-9]{24})\/layout\/?$/i);
       if (layoutMatch && request.method === "GET") {
         json(response, 200, await layoutStore.get(layoutMatch[1]));
         return;
@@ -323,7 +323,7 @@ export function createAppServer({
         return;
       }
 
-      if (request.method === "POST" && url.pathname === "/sites/getMore") {
+      if (request.method === "POST" && (url.pathname === "/api/sites/getMore" || url.pathname === "/sites/getMore")) {
         const input = await readJson(request, config.maxRequestBodyBytes);
         const source = String(input.source || "");
         const siteId = String(input.siteId || "");

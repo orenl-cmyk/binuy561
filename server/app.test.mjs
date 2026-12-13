@@ -77,7 +77,15 @@ test("serves health, UI and direct Origami-backed sites from one origin", async 
     assert.equal(sitesResponse.status, 200);
     assert.equal(sites.sites[0].name, "ציפורית");
 
-    const image = await fetch(`${base}/api/sites/698de143d2ae1c7ab501a111/image`);
+    const buildingsResponse = await fetch(`${base}/api/sites/getMore`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source: "buildings", siteId: "698de143d2ae1c7ab501a111" })
+    });
+    assert.equal(buildingsResponse.status, 200);
+    assert.deepEqual(await buildingsResponse.json(), []);
+
+    const image = await fetch(`${base}/api/sites/698de143d2ae1c7ab501a111/image/`);
     assert.equal(image.status, 200);
     assert.equal(image.headers.get("content-type"), "image/png");
     assert.equal(await image.text(), "image");
@@ -169,7 +177,7 @@ test("persists normalized building positions per site", async () => {
   const siteId = "a".repeat(24);
   const buildingId = "b".repeat(24);
   await withServer(async (base) => {
-    const savedResponse = await fetch(`${base}/api/sites/${siteId}/layout`, {
+    const savedResponse = await fetch(`${base}/api/sites/${siteId}/layout/`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ positions: { [buildingId]: { x: 42.345, y: 67.891 } } })
@@ -178,7 +186,7 @@ test("persists normalized building positions per site", async () => {
     const saved = await savedResponse.json();
     assert.deepEqual(saved.positions[buildingId], { x: 42.35, y: 67.89 });
 
-    const loaded = await fetch(`${base}/api/sites/${siteId}/layout`).then((response) => response.json());
+    const loaded = await fetch(`${base}/api/sites/${siteId}/layout/`).then((response) => response.json());
     assert.deepEqual(loaded.positions, saved.positions);
     assert.ok(loaded.updatedAt);
 
@@ -203,5 +211,13 @@ test("rejects unsafe routes and invalid data requests", async () => {
     });
     assert.equal(invalid.status, 400);
     assert.equal((await invalid.json()).error.code, "invalid_source");
+
+    const invalidApi = await fetch(`${base}/api/sites/getMore`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source: "not-allowed", siteId: "a".repeat(24) })
+    });
+    assert.equal(invalidApi.status, 400);
+    assert.equal((await invalidApi.json()).error.code, "invalid_source");
   });
 });
