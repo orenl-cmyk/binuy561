@@ -1543,71 +1543,23 @@ async function openSite(siteId){
    NAVIGATION
    ========================================================= */
 
+const SITE_NAV_ITEMS=[
+    {id:"site",label:"תמונת מצב",icon:"⌂",source:"site"},
+    {id:"buildings",label:"מבנים",icon:"▥",source:"buildings"},
+    {id:"rooms",label:"חדרים",icon:"▯",source:"rooms"},
+    {id:"inventory",label:"אינוונטר",icon:"◇",source:"inventory",className:"nav-electric"},
+    {id:"issues",label:"תקלות",icon:"△",source:"issues"},
+    {id:"treatments",label:"טיפולים",icon:"⌁",source:"treatments"},
+    {id:"reviews",label:"ביקורות",icon:"▤",source:"reviews"},
+    {id:"maintenance",label:"מענה אחזקה",icon:"◫",source:"contracts"},
+    {id:"projects",label:"פרויקטים",icon:"▣",source:"projects"},
+    {id:"paka",label:"פק״עות",icon:"⚒",source:"paka"},
+    {id:"budget",label:"תקציב וביצוע",icon:"₪",source:"budgetDetails"},
+    {id:"schedule",label:"לוח זמנים",icon:"↝",source:"schedule"}
+];
+
 function renderNavigation(){
-    const items = [
-
-        {
-            id:"site",
-            label:"תמונת מצב"
-        },
-
-        {
-            id:"buildings",
-            label:"מבנים"
-        },
-
-        {
-            id:"rooms",
-            label:"חדרים"
-        },
-
-        {
-            id:"inventory",
-            label:"אינוונטר",
-            className:"nav-electric"
-        },
-
-        {
-            id:"issues",
-            label:"תקלות"
-        },
-
-        {
-            id:"treatments",
-            label:"טיפולים"
-        },
-
-        {
-            id:"reviews",
-            label:"ביקורות"
-        },
-
-        {
-            id:"maintenance",
-            label:"מענה אחזקה"
-        },
-
-        {
-            id:"projects",
-            label:"פרויקטים"
-        },
-
-        {
-            id:"paka",
-            label:"פק״עות"
-        },
-
-        {
-            id:"budget",
-            label:"תקציב וביצוע"
-        },
-
-        {
-            id:"schedule",
-            label:"לוח זמנים"
-        }
-
-    ];
+    const items=SITE_NAV_ITEMS;
 
 
     if(!state.site) return "";
@@ -6725,15 +6677,18 @@ function sourceProgressLabel(source,count){
     return `<span class="qm-status waiting"><i></i>ממתין לטעינה</span>`;
 }
 function quickModules(m){
-    const q=[
-      ["buildings","מבנים",m.buildings.length,"▥"],["rooms","חדרים",m.rooms.length,"▯"],
-      ["inventory","ציוד ואינוונטר",m.inventory.length,"◇"],["issues","תקלות",m.openIssues.length,"△"],
-      ["reviews","ביקורות",m.reviews.length,"▤"],["treatments","טיפולים",m.treatments.length,"⌁"],
-      ["projects","פרויקטים",m.projects.length,"▣"],["paka","פק״עות",m.paka.length,"⚒"],
-      ["schedule","לוח זמנים",timelineData({includeIssues:false}).length,"↝"]
-    ];
-    return `<div class="quick-modules">${q.map(x=>`<div class="quick-module qm-${sourceStatus(x[0])}" data-go="${x[0]}">
-      <div><b>${x[1]}</b>${x[0]==="schedule"?`<span class="qm-status loaded"><i>↗</i>גאנט ותכנית פעילות</span>`:sourceProgressLabel(x[0],x[2])}</div><i class="qm-icon">${x[3]}</i>
+    const cache=getCache()||{};
+    const counts={
+      buildings:m.buildings.length,rooms:m.rooms.length,inventory:m.inventory.length,
+      issues:m.openIssues.length,treatments:m.treatments.length,reviews:m.reviews.length,
+      maintenance:arr(state.site?.contracts).length||arr(cache.contracts).length,
+      projects:m.projects.length,paka:m.paka.length,
+      budget:arr(cache.budgetDetails).length+arr(cache.withdrawals).length,
+      schedule:timelineData({includeIssues:false}).length
+    };
+    const q=SITE_NAV_ITEMS.filter(item=>item.id!=="site").map(item=>({...item,count:counts[item.id]||0}));
+    return `<div class="quick-modules">${q.map(x=>`<div class="quick-module qm-${sourceStatus(x.source)}" data-go="${x.id}">
+      <div><b>${x.label}</b>${x.id==="schedule"?`<span class="qm-status loaded"><i>↗</i>גאנט ותכנית פעילות</span>`:sourceProgressLabel(x.source,x.count)}</div><i class="qm-icon">${x.icon}</i>
     </div>`).join("")}</div>`;
 }
 function brandedSiteDashboard(){
