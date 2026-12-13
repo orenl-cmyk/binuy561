@@ -311,7 +311,7 @@ function inventoryBlock(items,title,sub){
 return `<section class="panel"><div class="panel-head"><div><div class="panel-title">${title}</div><div class="panel-sub">${sub}</div></div><span class="badge">${items.length} פריטים</span></div><div class="inventory-zone">${items.length?`<div class="inventory-grid">${items.map(invCard).join("")}</div>`:`<div class="empty">אין אינוונטר ברמה הזו</div>`}</div></section>`
 }
 function hero(title,sub,stats){
-return `<section class="hero"><div class="hero-main"><div><div class="eyebrow">מפת נכסים · ${esc(state.site.name)}</div><h1>${esc(title)}</h1><p>${esc(sub)}</p></div><div class="arch"><div class="slab"></div><div class="slab"></div><div class="slab"></div><div class="core"></div></div></div><aside class="summary">${stats.map(s=>`<div class="stat"><b>${esc(s[1])}</b><span>${esc(s[0])}</span></div>`).join("")}</aside></section>`
+return `<section class="hero"><div class="hero-main"><div><div class="eyebrow">מפת נכסים · ${esc(state.site.name)}</div><h1>${esc(title)}</h1><p>${esc(sub)}</p></div><div class="arch" aria-hidden="true"><img class="hero-buildings-art" src="building-hero.png" alt="" decoding="async"></div></div><aside class="summary">${stats.map(s=>`<div class="stat"><b>${esc(s[1])}</b><span>${esc(s[0])}</span></div>`).join("")}</aside></section>`
 }
 function siteCardUrl(){
 const p=new URLSearchParams({siteId:String(state.site?.id||""),siteName:String(state.site?.name||""),view:"site"});

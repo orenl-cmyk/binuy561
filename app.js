@@ -1864,6 +1864,54 @@ function inventoryHeroVisual(){
 }
 
 
+function illustratedHeroVisual(
+    fileName,
+    className
+){
+
+    return `
+
+        <div class="hero-illustration ${esc(className)}" aria-hidden="true">
+
+            <img src="${esc(fileName)}" alt="" decoding="async">
+
+        </div>
+
+    `;
+
+}
+
+
+function roomsHeroVisual(){
+
+    return illustratedHeroVisual(
+        "rooms-hero.png",
+        "hero-rooms-art"
+    );
+
+}
+
+
+function inventoryEquipmentHeroVisual(){
+
+    return illustratedHeroVisual(
+        "inventory-hero.png",
+        "hero-inventory-art"
+    );
+
+}
+
+
+function issuesHeroVisual(){
+
+    return illustratedHeroVisual(
+        "issues-hero.png",
+        "hero-issues-art"
+    );
+
+}
+
+
 /* =========================================================
    DASHBOARD
    ========================================================= */
@@ -4207,7 +4255,7 @@ function renderRooms(){
     const buildings=arr(getCache().buildings);
     const byPurpose=groupDistribution(rooms,room=>roomBuildingPurpose(room,buildings));
     renderShell(`<div class="entity-page rooms-page">
-        ${hero("buildings","חדרים",state.site.name,buildingHeroVisual())}
+        ${hero("buildings","חדרים",state.site.name,roomsHeroVisual())}
         <section class="entity-dashboard room-purpose-dashboard">
             ${segmentedBarWidget("חדרים לפי ייעוד מבנה","מספר החדרים בכל ייעוד ברחבי המחנה",byPurpose)}
         </section>
@@ -4242,7 +4290,7 @@ function renderInventory(){
     const byType=groupDistribution(inventory,item=>item.inventoryType||"ללא סוג",item=>Number(item.quantity)||1);
     const byBuilding=groupDistribution(inventory,item=>item.buildingName||"ללא מבנה",item=>Number(item.quantity)||1);
     renderShell(`<div class="entity-page inventory-page">
-        ${hero("inventory","אינוונטר ומערכות",state.site.name,inventoryHeroVisual())}
+        ${hero("inventory","אינוונטר ומערכות",state.site.name,inventoryEquipmentHeroVisual())}
         <section class="entity-dashboard inventory-dashboard">
             ${segmentedBarWidget("כמות לפי נושא","חלוקת כלל היחידות באינוונטר",bySubject)}
             ${segmentedBarWidget("כמות לפי סוג אינוונטר","חלוקה לפי סוג הפריט",byType)}
@@ -4495,7 +4543,7 @@ function renderIssues(){
     const issueSubjects=new Set(issues.map(topicValue).filter(Boolean)).size;
     const openBySubject=groupDistribution(openIssues,topicValue);
     renderShell(`<div class="entity-page issues-page">
-        ${hero("issues","תקלות",state.site.name,`<div class="issue-line"></div>`)}
+        ${hero("issues","תקלות",state.site.name,issuesHeroVisual())}
         <section class="entity-dashboard issue-dashboard">
             <div class="kpis compact-kpis">
                 ${kpiStatic("תקלות פתוחות",openIssues.length)}
