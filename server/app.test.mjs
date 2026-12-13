@@ -149,6 +149,9 @@ test("serves asset metadata and files only from local storage", async () => {
     const assets = await fetch(`${base}/assets`).then((response) => response.json());
     assert.deepEqual(assets, { building_generic: `/assets/file/${id}` });
 
+    const assetsWithTrailingSlash = await fetch(`${base}/assets/`).then((response) => response.json());
+    assert.deepEqual(assetsWithTrailingSlash, assets);
+
     const response = await fetch(`${base}/assets/file/${id}`);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("content-type"), "image/svg+xml");

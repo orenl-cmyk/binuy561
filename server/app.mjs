@@ -353,7 +353,7 @@ export function createAppServer({
         return;
       }
 
-      if (request.method === "GET" && url.pathname === "/assets") {
+      if (request.method === "GET" && (url.pathname === "/assets" || url.pathname === "/assets/")) {
         const manifest = readLocalAssetManifest(assetsDir);
         json(response, 200, manifest.assets, { "Cache-Control": "public, max-age=300" });
         return;
