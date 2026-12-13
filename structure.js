@@ -51,7 +51,17 @@ reviews:{entity:"e_123",siteField:"fld_1941"}
 const $=s=>document.querySelector(s);
 const arr=v=>Array.isArray(v)?v:[];
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const STRUCTURE_CACHE_VERSION="v5.reviewsAndHierarchy";
+const STRUCTURE_CACHE_VERSION="v6.subjectAndAssetFallback";
+/* CSP blocks inline error handlers by design.  A single trusted listener
+   provides the same local-image fallback without weakening that policy. */
+document.addEventListener("error",event=>{
+const image=event.target;
+if(!(image instanceof HTMLImageElement))return;
+const fallback=image.dataset.fallbackSrc;
+if(!fallback||image.dataset.fallbackApplied==="true")return;
+image.dataset.fallbackApplied="true";
+image.src=fallback;
+},true);
 function rowsOf(j){
 if(Array.isArray(j))return j;
 for(const x of [j?.payload,j?.rows,j?.data?.instance_data,j?.instance_data,j?.data,j?.results])if(Array.isArray(x))return x;
@@ -144,7 +154,7 @@ state.data[source]=all;
 state.progress[source]={loaded:all.length,total:knownTotal};
 try{
 while(true){
-const r=await fetch(apiUrl("/sites/getMore"),{
+const r=await fetch(apiUrl("/api/sites/getMore"),{
 method:"POST",
 headers:{"Content-Type":"application/json"},
 body:JSON.stringify({
@@ -407,7 +417,7 @@ const urls=candidates.map(k=>ASSETS[k]).filter(Boolean);
 const src=urls[0]||"";
 const generic=ASSETS.building_generic||"";
 if(!src&&!generic)return"";
-return `<img loading="eager" decoding="async" src="${esc(src||generic)}" alt="" ${generic&&src!==generic?`onerror="this.onerror=null;this.src='${esc(generic)}'"`:""}>`;
+return `<img loading="eager" decoding="async" src="${esc(src||generic)}" alt="" ${generic&&src!==generic?`data-fallback-src="${esc(generic)}"`:""}>`;
 }
 function allBuildingInventory(b){return buildingInventory(b)}
 let buildingCarouselIndex=0;

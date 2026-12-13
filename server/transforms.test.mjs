@@ -117,6 +117,7 @@ test("enriches live building, inventory and issue fields used by site KPIs", asy
   const inventory = await transformSourceResponse("inventory", inventoryBody);
   assert.equal(inventory[0].inventoryName, "מערכת גילוי אש");
   assert.equal(inventory[0].subjectName, "כיבוי אש");
+  assert.equal(inventory[0].subject, "כיבוי אש");
   assert.equal(inventory[0].inventoryType, "מערכת קבועה");
   assert.equal(inventory[0].readinessCategory, "תקשוב");
   assert.equal(inventory[0].readiness, "מצב טוב מאוד");

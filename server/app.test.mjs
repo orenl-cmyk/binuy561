@@ -163,7 +163,13 @@ test("serves asset metadata and files only from local storage", async () => {
     const response = await fetch(`${base}/assets/file/${id}`);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("content-type"), "image/svg+xml");
+    assert.equal(response.headers.get("cache-control"), "public, max-age=31536000, immutable");
     assert.equal(await response.text(), "<svg/>");
+
+    const head = await fetch(`${base}/assets/file/${id}`, { method: "HEAD" });
+    assert.equal(head.status, 200);
+    assert.equal(head.headers.get("content-length"), "6");
+    assert.equal(await head.text(), "");
   }, {}, (assetsDir) => {
     writeFileSync(join(assetsDir, `${id}.bin`), "<svg/>");
     writeFileSync(join(assetsDir, "manifest.json"), JSON.stringify({

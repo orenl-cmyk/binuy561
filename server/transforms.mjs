@@ -268,6 +268,10 @@ function enrichSourceRow(source, row, transformed = {}) {
     withValue(result, "inventoryName", text(catalog));
     withValue(result, "subjectId", refId(subject));
     withValue(result, "subjectName", text(subject));
+    /* fld_1989 is the linked inventory subject (for example plumbing or
+       climate).  Keep the canonical short property as well so every UI
+       consumer uses the link value and never falls back to inventoryType. */
+    withValue(result, "subject", text(subject));
     withValue(result, "inventoryType", text(field("fld_1630", "סוג אינוונטר")));
     withValue(result, "readiness", text(field("fld_1619", "כשירות")));
     withValue(result, "readinessCategoryId", refId(category));

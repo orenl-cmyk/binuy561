@@ -360,7 +360,7 @@ export function createAppServer({
       }
 
       const fileMatch = url.pathname.match(/^\/assets\/file\/([a-f0-9]{24})$/i);
-      if (request.method === "GET" && fileMatch) {
+      if ((request.method === "GET" || request.method === "HEAD") && fileMatch) {
         const id = fileMatch[1];
         if (!FILE_ID_PATTERN.test(id)) {
           const error = new Error("Invalid asset identifier");
@@ -387,9 +387,10 @@ export function createAppServer({
         response.writeHead(200, {
           "Content-Type": String(entry.contentType || "application/octet-stream"),
           "Content-Length": stat.size,
-          "Cache-Control": "public, max-age=86400"
+          "Cache-Control": "public, max-age=31536000, immutable"
         });
-        createReadStream(target).pipe(response);
+        if (request.method === "HEAD") response.end();
+        else createReadStream(target).pipe(response);
         return;
       }
 

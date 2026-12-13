@@ -1544,9 +1544,6 @@ async function openSite(siteId){
    ========================================================= */
 
 function renderNavigation(){
-
-    if(state.screen==="site") return "";
-
     const items = [
 
         {
@@ -1613,12 +1610,17 @@ function renderNavigation(){
     ];
 
 
+    if(!state.site) return "";
+    const available=items.filter(item=>item.id!==state.screen);
     return `
-
-        <nav class="site-nav">
-
+        <nav class="site-nav" aria-label="ניווט בכרטיס האתר">
+            <div class="site-nav-context">
+                ${state.screen!=="site"?`<button type="button" class="nav nav-context-primary" data-nav-action="site">← חזרה לכרטיס האתר</button>`:""}
+                <button type="button" class="nav nav-context-secondary" data-nav-action="sites">בחירת אתר אחר</button>
+            </div>
+            <div class="site-nav-links">
             ${
-                items.map(
+                available.map(
                     item => `
 
                         <button
@@ -1627,12 +1629,6 @@ function renderNavigation(){
                                 ${
                                     item.className ||
                                     ""
-                                }
-                                ${
-                                    state.screen ===
-                                    item.id
-                                        ? "active"
-                                        : ""
                                 }
                             "
                             data-screen="${item.id}">
@@ -1644,9 +1640,8 @@ function renderNavigation(){
                     `
                 ).join("")
             }
-
+            </div>
         </nav>
-
     `;
 
 }
@@ -1674,6 +1669,16 @@ function bindNavigation(){
 
             }
         );
+
+    document.querySelectorAll("[data-nav-action]").forEach(button=>{
+        button.onclick=()=>{
+            if(button.dataset.navAction==="sites"){
+                showSiteChooser();
+                return;
+            }
+            if(button.dataset.navAction==="site") navigateScreen("site");
+        };
+    });
 
 }
 
@@ -1797,11 +1802,11 @@ function hero(
 
             <div class="hero-content">
 
-                <button
+                <button type="button"
                     class="back"
-                    onclick="showSiteChooser()">
+                    data-nav-action="sites">
 
-                    → חזרה לפיקודים
+                    → חזרה לבחירת אתרים
 
                 </button>
 
@@ -3463,6 +3468,11 @@ function openStructure(buildingId=""){
        Do not serialize floors/rooms/inventory before navigation. */
     if(!structureBuildingsReady()) return;
 
+    /* Flush the browser-owned cache before leaving this document.  The
+       structure screen can then reuse every row that already arrived. */
+    persistSiteCacheNow();
+    saveStructureCache();
+
     try{
         const backQs=new URLSearchParams(location.search);
         backQs.set("siteId",String(state.site.id||""));
@@ -3675,7 +3685,7 @@ function renderBuildingDetail(){
 
                 <button
                     class="clear"
-                    onclick="renderBuildings()">
+                    data-screen="buildings">
 
                     חזרה למבנים
 
@@ -3835,9 +3845,7 @@ function renderFloorDetail(){
 
                 <button
                     class="clear"
-                    onclick="
-                        renderBuildingDetail()
-                    ">
+                    data-legacy-building-back>
 
                     חזרה למבנה
 
@@ -3920,6 +3928,8 @@ function renderFloorDetail(){
         </section>
 
     `);
+
+    document.querySelector("[data-legacy-building-back]")?.addEventListener("click",renderBuildingDetail);
 
 
     document
@@ -4183,6 +4193,9 @@ function bindEntityFilters(id){
             item.hidden=!(searchMatch&&selectMatch);
             if(!item.hidden)visible++;
         });
+        scope.querySelectorAll("[data-filter-group]").forEach(group=>{
+            group.hidden=!group.querySelector("[data-filter-item]:not([hidden])");
+        });
         if(count) count.textContent=`${visible} מתוך ${items.length}`;
     };
     search?.addEventListener("input",apply);
@@ -4195,14 +4208,61 @@ function bindEntityFilters(id){
     apply();
 }
 
+function roomBuilding(room,buildings){
+    const roomBuildingId=String(room?.buildingId||"");
+    const roomBuildingName=normalize(room?.buildingName);
+    return buildings.find(building=>roomBuildingId&&String(building.id||building.buildingId||"")===roomBuildingId) ||
+        buildings.find(building=>roomBuildingName&&normalize(building.name||building.buildingName)===roomBuildingName) || null;
+}
+
+function roomBuildingPurpose(room,buildings){
+    const building=roomBuilding(room,buildings);
+    return building?.purpose||building?.category||building?.buildingType||"ללא ייעוד";
+}
+
+function roomTree(rooms,buildings){
+    const byBuilding=new Map();
+    rooms.forEach(room=>{
+        const buildingName=room.buildingName||"ללא מבנה";
+        const key=String(room.buildingId||buildingName);
+        if(!byBuilding.has(key))byBuilding.set(key,{name:buildingName,purpose:roomBuildingPurpose(room,buildings),rooms:[]});
+        byBuilding.get(key).rooms.push(room);
+    });
+    return `<div class="room-tree">${[...byBuilding.values()].map(building=>{
+        const byFloor=new Map();
+        building.rooms.forEach(room=>{
+            const floor=room.floorName||"ללא קומה";
+            if(!byFloor.has(floor))byFloor.set(floor,[]);
+            byFloor.get(floor).push(room);
+        });
+        return `<details open class="room-tree-building" data-filter-group>
+            <summary><span class="room-tree-icon">▥</span><strong>${esc(building.name)}</strong><small>${esc(building.purpose)} · ${building.rooms.length} חדרים</small></summary>
+            <div class="room-tree-floors">${[...byFloor.entries()].map(([floor,floorRooms])=>`<details open class="room-tree-floor" data-filter-group>
+                <summary><span>קומה</span><strong>${esc(floor)}</strong><small>${floorRooms.length} חדרים</small></summary>
+                <div class="entity-card-grid">${floorRooms.map(room=>`<article class="entity-card room-entity-card" data-room-id="${esc(room.id)}" ${filterAttrs({building:room.buildingName,floor:room.floorName,category:room.category,purpose:building.purpose},[room.name,room.number,room.buildingName,room.floorName,room.category,room.subCategory,building.purpose].join(" "))}>
+                    ${topicIcon(room.category||building.purpose||"מבנה",room.category)}
+                    <div class="entity-card-copy"><span class="entity-card-kicker">${esc(building.purpose)} · ${esc(room.floorName||"ללא קומה")}</span><strong>${esc(room.name||`חדר ${room.number||""}`)}</strong><small>${esc([room.category,room.subCategory].filter(Boolean).join(" · ")||"ללא סיווג")}</small></div>
+                    <span class="entity-card-arrow">←</span>
+                </article>`).join("")}</div>
+            </details>`).join("")}</div>
+        </details>`;
+    }).join("")}</div>`;
+}
+
 function renderRooms(){
     state.screen="rooms";
     const rooms=arr(getCache().rooms);
+    const buildings=arr(getCache().buildings);
+    const byPurpose=groupDistribution(rooms,room=>roomBuildingPurpose(room,buildings));
     renderShell(`<div class="entity-page rooms-page">
         ${hero("buildings","חדרים",state.site.name,buildingHeroVisual())}
+        <section class="entity-dashboard room-purpose-dashboard">
+            ${segmentedBarWidget("חדרים לפי ייעוד מבנה","מספר החדרים בכל ייעוד ברחבי המחנה",byPurpose)}
+        </section>
         ${entityFilterBar("roomsFilters",{
             search:"שם או מספר חדר",
             selects:[
+                {key:"purpose",label:"ייעוד מבנה",values:rooms.map(room=>roomBuildingPurpose(room,buildings))},
                 {key:"building",label:"מבנה",values:rooms.map(x=>x.buildingName)},
                 {key:"floor",label:"קומה",values:rooms.map(x=>x.floorName)},
                 {key:"category",label:"קטגוריה",values:rooms.map(x=>x.category)}
@@ -4210,13 +4270,7 @@ function renderRooms(){
         })}
         <section class="panel">
             <div class="panel-head"><div><div class="panel-title">חדרי המחנה</div><div class="panel-sub">${rooms.length} חדרים · לחץ לפתיחת האינוונטר בחדר</div></div></div>
-            <div class="entity-card-grid">
-                ${rooms.map(room=>`<article class="entity-card room-entity-card" data-room-id="${esc(room.id)}" ${filterAttrs({building:room.buildingName,floor:room.floorName,category:room.category},[room.name,room.number,room.buildingName,room.floorName,room.category,room.subCategory].join(" "))}>
-                    ${topicIcon(room.category||"מבנה",room.category)}
-                    <div class="entity-card-copy"><span class="entity-card-kicker">${esc(room.buildingName||"מבנה לא הוגדר")}${room.floorName?` · ${esc(room.floorName)}`:""}</span><strong>${esc(room.name||`חדר ${room.number||""}`)}</strong><small>${esc([room.category,room.subCategory].filter(Boolean).join(" · ")||"ללא סיווג")}</small></div>
-                    <span class="entity-card-arrow">←</span>
-                </article>`).join("")||empty("לא נמצאו חדרים")}
-            </div>
+            ${rooms.length?roomTree(rooms,buildings):empty("לא נמצאו חדרים")}
         </section>
     </div>`);
     document.querySelectorAll("[data-room-id]").forEach(element=>{
@@ -4233,25 +4287,71 @@ function renderInventory(){
     state.screen="inventory";
     const inventory=arr(getCache().inventory);
     const bySubject=groupDistribution(inventory,inventorySubject,item=>Number(item.quantity)||1);
+    const byType=groupDistribution(inventory,item=>item.inventoryType||"ללא סוג",item=>Number(item.quantity)||1);
     const byBuilding=groupDistribution(inventory,item=>item.buildingName||"ללא מבנה",item=>Number(item.quantity)||1);
     renderShell(`<div class="entity-page inventory-page">
         ${hero("inventory","אינוונטר ומערכות",state.site.name,inventoryHeroVisual())}
-        <section class="entity-dashboard two-columns">
+        <section class="entity-dashboard inventory-dashboard">
             ${segmentedBarWidget("כמות לפי נושא","חלוקת כלל היחידות באינוונטר",bySubject)}
+            ${segmentedBarWidget("כמות לפי סוג אינוונטר","חלוקה לפי סוג הפריט",byType)}
             ${pieWidget("כמות לפי מבנה","המבנים בעלי הכמות הגבוהה ביותר",byBuilding)}
         </section>
         ${entityFilterBar("inventoryFilters",{
             search:"ציוד, יצרן או מיקום",
             selects:[
                 {key:"subject",label:"נושא",values:inventory.map(inventorySubject)},
+                {key:"type",label:"סוג אינוונטר",values:inventory.map(x=>x.inventoryType)},
                 {key:"building",label:"מבנה",values:inventory.map(x=>x.buildingName)},
                 {key:"status",label:"מצב / כשירות",values:inventory.map(x=>x.readiness||x.status||x.condition)}
             ]
         })}
-        ${inventoryGrid(inventory,true)}
+        ${inventoryGroupedGrid(inventory)}
     </div>`);
     bindInventoryCards();
     bindEntityFilters("inventoryFilters");
+}
+
+function inventoryGroupedGrid(inventory){
+    const byType=new Map();
+    inventory.forEach(item=>{
+        const type=item.inventoryType||"ללא סוג";
+        const subject=inventorySubject(item)||"ללא נושא";
+        if(!byType.has(type))byType.set(type,new Map());
+        const subjects=byType.get(type);
+        if(!subjects.has(subject))subjects.set(subject,[]);
+        subjects.get(subject).push(item);
+    });
+    return `<section class="panel inventory-group-panel">
+        <div class="panel-head"><div><div class="panel-title">ציוד ומערכות לפי סוג ונושא</div><div class="panel-sub">${inventory.length} פריטים · לחץ לפרטים</div></div></div>
+        <div class="inventory-groups">${inventory.length?[...byType.entries()].map(([type,subjects])=>`<details open class="inventory-type-group" data-filter-group>
+            <summary><strong>${esc(type)}</strong><small>${[...subjects.values()].reduce((sum,items)=>sum+items.length,0)} פריטים</small></summary>
+            <div class="inventory-subject-groups">${[...subjects.entries()].map(([subject,items])=>`<section class="inventory-subject-group" data-filter-group>
+                <div class="inventory-subject-heading">${topicIcon(subject,subject)}<strong>${esc(subject)}</strong><small>${items.length}</small></div>
+                <div class="inventory-grid rich-inventory-grid">${items.map(item=>inventoryCardMarkup(item,true)).join("")}</div>
+            </section>`).join("")}</div>
+        </details>`).join(""):empty("לא נמצאו פריטי אינוונטר")}</div>
+    </section>`;
+}
+
+function inventoryCardMarkup(item,withFilters=false){
+    const subject=inventorySubject(item);
+    const status=item.readiness||item.status||item.condition||item.inspectionStatus||"לא הוגדר";
+    const next=item.nextReviewDate||item.nextReview||"";
+    const attrs=withFilters?filterAttrs({subject,type:item.inventoryType,building:item.buildingName,status},[item.name,item.inventoryName,item.inventoryType,item.manufacturer,item.location,item.buildingName,item.roomName,subject,status].join(" ")):"";
+    return `<article class="inventory-card rich-entity-card ${inventoryClass(item)}" data-inventory-id="${esc(item.id)}" ${attrs}>
+        <div class="entity-card-motif">${topicIconSvg(subject)}</div>
+        <div class="inventory-card-top">${topicIcon(subject,subject)}<span class="inventory-subject">${esc(subject)}</span>${statusBadge(status)}</div>
+        <div class="card-title">${esc(item.name||item.inventoryName||"פריט אינוונטר")}</div>
+        <div class="card-meta card-meta-grid">
+            ${item.inventoryType?`<span><b>סוג אינוונטר</b>${esc(item.inventoryType)}</span>`:""}
+            ${item.buildingName?`<span><b>מבנה</b>${esc(item.buildingName)}</span>`:""}
+            ${item.roomName?`<span><b>חדר</b>${esc(item.roomName)}</span>`:""}
+            ${item.manufacturer?`<span><b>יצרן</b>${esc(item.manufacturer)}</span>`:""}
+            <span><b>כמות</b>${esc(item.quantity||1)}</span>
+            ${item.totalCost?`<span><b>שווי</b>${esc(moneyShort(item.totalCost))}</span>`:""}
+            ${next?`<span class="next-review"><b>ביקורת הבאה</b>${esc(displayDate(next))}</span>`:`<span class="next-review is-missing"><b>ביקורת הבאה</b>לא נקבעה</span>`}
+        </div>
+    </article>`;
 }
 
 
@@ -4681,6 +4781,28 @@ function renderReviews(){
    MAINTENANCE / CONTRACT MOTIFS
    ========================================================= */
 
+function maintenanceGroup(contract){
+    const value=normalize([contract?.serviceType,contract?.contractorName,contract?.sourceName,contract?.label].filter(Boolean).join(" "));
+    if(value.includes("קמפוס"))return "קמפוס";
+    if(value.includes("רגינט")||value.includes("רג'ינט")||value.includes("רג׳ינט"))return "רגינטי";
+    if(value.includes("קבלנ")||value.includes("קבלן"))return "קבלני";
+    return "אחר";
+}
+
+function maintenanceCard(contract){
+    return `<article class="maintenance-card ${serviceClass(contract.label)}" data-record-type="maintenance" data-record-id="${esc(contract.key)}" ${filterAttrs({response:contract.serviceType,status:contract.status},[contract.label,contract.serviceType,contract.contractorName,contract.sourceName,...contract.linkedPaka.map(x=>x.pakaNumber||x.subjectName)].join(" "))}>
+        <div class="maintenance-icon">${topicIcon(contract.label,contract.label)}</div>
+        <div class="maintenance-copy"><span>${esc(contract.label)}</span><strong>${esc(contract.serviceType||"לא הוגדר מענה")}</strong><small>${esc(contract.contractorName||contract.sourceName||"אין מקור מקושר")}</small></div>
+        <div class="maintenance-facts">
+            ${contract.expiryTs?`<span><b>תוקף</b>${esc(displayDate(contract.expiryTs))}</span>`:""}
+            ${contract.sourceType==="contract"&&contract.linkedBudget.length?`<span><b>יתרה</b>${esc(moneyShort(contract.remaining))}</span>`:""}
+            ${contract.direct?.utilization!==null&&contract.direct?.utilization!==undefined?`<span><b>ניצול</b>${esc(contract.direct.utilization)}%</span>`:""}
+            ${contract.linkedPaka.length?`<span><b>פק״עות</b>${contract.linkedPaka.length}</span>`:""}
+        </div>
+        ${statusBadge(contract.status)}
+    </article>`;
+}
+
 function renderMaintenance(){
     state.screen="maintenance";
     const cache=getCache();
@@ -4718,18 +4840,12 @@ function renderMaintenance(){
         })}
         <section class="panel compact-maintenance-panel">
             <div class="panel-head"><div><div class="panel-title">כיסוי אחזקה לפי נושא</div><div class="panel-sub">חוזים, תיקי עבודה ופק״עות מקושרות · לחץ לפרטים</div></div></div>
-            <div class="maintenance-grid">
-                ${contracts.map(contract=>`<article class="maintenance-card ${serviceClass(contract.label)}" data-record-type="maintenance" data-record-id="${esc(contract.key)}" ${filterAttrs({response:contract.serviceType,status:contract.status},[contract.label,contract.serviceType,contract.sourceName,...contract.linkedPaka.map(x=>x.pakaNumber||x.subjectName)].join(" "))}>
-                    <div class="maintenance-icon">${topicIcon(contract.label,contract.label)}</div>
-                    <div class="maintenance-copy"><span>${esc(contract.label)}</span><strong>${esc(contract.serviceType||"לא הוגדר מענה")}</strong><small>${esc(contract.sourceName||"אין מקור מקושר")}</small></div>
-                    <div class="maintenance-facts">
-                        ${contract.expiryTs?`<span><b>תוקף</b>${esc(displayDate(contract.expiryTs))}</span>`:""}
-                        ${contract.sourceType==="contract"&&contract.linkedBudget.length?`<span><b>יתרה</b>${esc(moneyShort(contract.remaining))}</span>`:""}
-                        ${contract.direct?.utilization!==null&&contract.direct?.utilization!==undefined?`<span><b>ניצול</b>${esc(contract.direct.utilization)}%</span>`:""}
-                        ${contract.linkedPaka.length?`<span><b>פק״עות</b>${contract.linkedPaka.length}</span>`:""}
-                    </div>
-                    ${statusBadge(contract.status)}
-                </article>`).join("")}
+            <div class="maintenance-groups">
+                ${["קבלני","רגינטי","קמפוס","אחר"].map(group=>{
+                    const rows=contracts.filter(contract=>maintenanceGroup(contract)===group);
+                    if(!rows.length)return "";
+                    return `<section class="maintenance-group" data-filter-group><div class="maintenance-group-title"><strong>${group}</strong><span>${rows.length} תחומים</span></div><div class="maintenance-grid">${rows.map(maintenanceCard).join("")}</div></section>`;
+                }).join("")}
             </div>
         </section>
     </div>`);
@@ -4949,27 +5065,24 @@ function openGenericDrawer(
    SMALL COMPONENTS
    ========================================================= */
 
-function kpiStatic(
-    label,
-    value
-){
+function kpiVisual(label){
+    const value=normalize(label);
+    if(value.includes("איחור")||value.includes("עברו")||value.includes("פתוחות"))return {tone:"danger",icon:"!"};
+    if(value.includes("קרובים")||value.includes("הימים")||value.includes("השנה"))return {tone:"cyan",icon:"◷"};
+    if(value.includes("סגור")||value.includes("בוצע")||value.includes("הושלם"))return {tone:"green",icon:"✓"};
+    if(value.includes("ממצא")||value.includes("נושא"))return {tone:"orange",icon:"◇"};
+    if(value.includes("ביקור"))return {tone:"purple",icon:"▤"};
+    if(value.includes("טיפול"))return {tone:"cyan",icon:"⌁"};
+    if(value.includes("תקלה"))return {tone:"pink",icon:"△"};
+    return {tone:"blue",icon:"▣"};
+}
 
-    return `
-
-        <article class="kpi">
-
-            <div class="kpi-label">
-                ${esc(label)}
-            </div>
-
-            <div class="kpi-value">
-                ${esc(value)}
-            </div>
-
-        </article>
-
-    `;
-
+function kpiStatic(label,value){
+    const visual=kpiVisual(label);
+    return `<article class="kpi kpi-visual kpi-tone-${visual.tone}">
+        <span class="kpi-visual-icon" aria-hidden="true">${visual.icon}</span>
+        <div class="kpi-copy"><div class="kpi-label">${esc(label)}</div><div class="kpi-value">${esc(value)}</div></div>
+    </article>`;
 }
 
 
@@ -5117,30 +5230,40 @@ Object.assign(ENTITY_CONFIG,{
 );
 
 function siteCacheKey(siteId){
-    return "siteP.siteCache.v4.entityDashboards."+String(siteId||"");
+    return "siteP.siteCache.v5.inventorySubjectAndNavigation."+String(siteId||"");
 }
 
 let siteCachePersistTimer=null;
+const SITE_CACHE_VERSION="v5.inventorySubjectAndNavigation";
+
+function persistSiteCacheNow(){
+    if(!state.site) return;
+    if(siteCachePersistTimer){
+        clearTimeout(siteCachePersistTimer);
+        siteCachePersistTimer=null;
+    }
+    const siteId=state.site.id;
+    const cache=siteCache.get(siteId);
+    if(!cache) return;
+    try{
+        sessionStorage.setItem(siteCacheKey(siteId),JSON.stringify({
+            version:SITE_CACHE_VERSION,
+            savedAt:Date.now(),
+            cache,
+            sourceStatus:state.sourceStatus||{},
+            sourceProgress:state.sourceProgress||{}
+        }));
+    }catch(error){
+        console.warn("[SITEP] site cache persist failed",error);
+    }
+}
+
 function persistSiteCache(){
     if(!state.site) return;
     if(siteCachePersistTimer) clearTimeout(siteCachePersistTimer);
-    const siteId=state.site.id;
     siteCachePersistTimer=setTimeout(()=>{
-        const cache=siteCache.get(siteId);
-        if(!cache) return;
-        try{
-            sessionStorage.setItem(siteCacheKey(siteId),JSON.stringify({
-                version:"v4.entityDashboards",
-                savedAt:Date.now(),
-                cache,
-                sourceStatus:state.sourceStatus||{},
-                sourceProgress:state.sourceProgress||{}
-            }));
-        }catch(error){
-            console.warn("[SITEP] site cache persist failed",error);
-        }finally{
-            siteCachePersistTimer=null;
-        }
+        siteCachePersistTimer=null;
+        persistSiteCacheNow();
     },500);
 }
 
@@ -5149,7 +5272,7 @@ function hydrateSiteCache(siteId){
         const raw=sessionStorage.getItem(siteCacheKey(siteId));
         if(!raw) return null;
         const snap=JSON.parse(raw);
-        if(snap?.version!=="v4.entityDashboards") return null;
+        if(snap?.version!==SITE_CACHE_VERSION) return null;
         if(snap?.sourceStatus){
             state.sourceStatus={
                 ...state.sourceStatus,
@@ -5168,6 +5291,8 @@ function hydrateSiteCache(siteId){
         return null;
     }
 }
+
+window.addEventListener("pagehide",persistSiteCacheNow);
 
 function getCache(){
     if(!state.site) return null;
@@ -5531,7 +5656,9 @@ function epochMs(v){
 }
 function itemDate(x,keys){return epochMs(firstDefined(x,keys))}
 
-function timelineData(){
+let scheduleIncludeIssues=false;
+
+function timelineData({includeIssues=scheduleIncludeIssues}={}){
     const c=getCache();if(!c)return [];
     const r=[];
     arr(c.projects).forEach(x=>{const a=itemDate(x,["startTs","startDate"]),b=itemDate(x,["estimatedEndTs","estimatedEndDate","endTs","endDate"]);if(a||b)r.push({type:"project",label:x.name||x.projectName||"פרויקט",start:a||b,end:b||a,raw:x})});
@@ -5539,24 +5666,32 @@ function timelineData(){
     arr(c.treatments).forEach(x=>{const a=itemDate(x,["plannedStartTs","plannedStartDate","startTs","startDate","targetTs","targetDate","dateTs","date"]),b=itemDate(x,["plannedEndTs","plannedEndDate","endTs","endDate"]);if(a||b)r.push({type:"treatment",label:x.name||x.treatmentName||x.subjectName||"טיפול",start:a||b,end:b||a,raw:x})});
     arr(c.milestones).forEach(x=>{const a=itemDate(x,["targetTs","targetDate","actualTs","actualDate"]);if(a)r.push({type:"milestone",label:x.name||x.type||"אבן דרך",start:a,end:a,raw:x})});
     arr(c.reviews).forEach(x=>{const a=itemDate(x,["dateTs","date","plannedDateTs","plannedDate","targetTs","targetDate"]);if(a)r.push({type:"review",label:x.type||x.name||"ביקורת",start:a,end:a,raw:x})});
-    arr(c.issues).filter(x=>!isClosedIssue(x)).forEach(x=>{const a=itemDate(x,["openTs","openDateTs","createdTs","createdAt","dateTs","date"]),b=itemDate(x,["targetTs","targetDate","dueTs","dueDate"]);if(a||b)r.push({type:"issue",label:x.name||x.title||x.description||"תקלה",start:a||b,end:b||a,raw:x})});
+    if(includeIssues)arr(c.issues).filter(x=>!isClosedIssue(x)).forEach(x=>{const a=itemDate(x,["openTs","openDateTs","createdTs","createdAt","dateTs","date"]),b=itemDate(x,["targetTs","targetDate","dueTs","dueDate"]);if(a||b)r.push({type:"issue",label:x.name||x.title||x.description||"תקלה",start:a||b,end:b||a,raw:x})});
     return r;
 }
 function monthStart(d){return new Date(d.getFullYear(),d.getMonth(),1)}
 function addMonths(d,n){return new Date(d.getFullYear(),d.getMonth()+n,1)}
 function timelineWindow(){const n=new Date();return{start:addMonths(monthStart(n),-3).getTime(),end:addMonths(monthStart(n),10).getTime()}}
 function timelinePct(t,a,b){return 100-Math.max(0,Math.min(100,(t-a)/(b-a)*100))}
-function timelineReady(){return["projects","paka","milestones","treatments","reviews","issues"].every(x=>["loaded","error"].includes(sourceStatus(x)))}
+function timelineReady(){
+    const sources=["projects","paka","milestones","treatments","reviews"];
+    if(scheduleIncludeIssues)sources.push("issues");
+    return sources.every(x=>["loaded","error"].includes(sourceStatus(x)));
+}
+
+function scheduleIssuesToggle(){
+    return `<div class="schedule-options"><label class="schedule-toggle"><input id="scheduleIssuesToggle" type="checkbox" ${scheduleIncludeIssues?"checked":""}><span aria-hidden="true"></span><strong>הצג גם תקלות</strong><small>כבוי כברירת מחדל</small></label></div>`;
+}
 
 function siteTimelinePanel(withFilters=false){
-    if(!timelineReady())return `<section class="panel timeline-panel"><div class="panel-head"><div><div class="panel-title">תכנית פעילות המחנה</div><div class="panel-sub">פרויקטים · פק״עות · אבני דרך · טיפולים · ביקורות · תקלות</div></div></div><div class="timeline-empty">טוען את ציר הפעילות…<div class="loader-line"></div></div></section>`;
+    if(!timelineReady())return `<section class="panel timeline-panel"><div class="panel-head"><div><div class="panel-title">תכנית פעילות המחנה</div><div class="panel-sub">פרויקטים · פק״עות · אבני דרך · טיפולים · ביקורות${scheduleIncludeIssues?" · תקלות":""}</div></div></div>${withFilters?scheduleIssuesToggle():""}<div class="timeline-empty">טוען את ציר הפעילות…<div class="loader-line"></div></div></section>`;
     const w=timelineWindow(),data=timelineData().filter(x=>x.end>=w.start&&x.start<=w.end).sort((a,b)=>a.start-b.start);
     const months=[];for(let d=new Date(w.start);d.getTime()<w.end;d=addMonths(d,1))months.push(new Date(d));
     const today=timelinePct(Date.now(),w.start,w.end);
     const typeLabel={project:"פרויקט",paka:"פקודת עבודה",treatment:"טיפול",milestone:"אבן דרך",review:"ביקורת",issue:"תקלה"};
     return `<section class="panel timeline-panel">
       <div class="panel-head"><div><div class="panel-title">תכנית פעילות המחנה</div><div class="panel-sub">3 חודשים אחורה · היום · 9 חודשים קדימה</div></div><span class="header-chip">${data.length} פריטים בטווח</span></div>
-      ${withFilters?entityFilterBar("scheduleFilters",{search:"שם פעילות, פרויקט או סטטוס",selects:[{key:"type",label:"סוג פעילות",values:data.map(x=>typeLabel[x.type])},{key:"status",label:"סטטוס",values:data.map(x=>x.raw?.status)}]}):""}
+       ${withFilters?scheduleIssuesToggle()+entityFilterBar("scheduleFilters",{search:"שם פעילות, פרויקט או סטטוס",selects:[{key:"type",label:"סוג פעילות",values:data.map(x=>typeLabel[x.type])},{key:"status",label:"סטטוס",values:data.map(x=>x.raw?.status)}]}):""}
       <div class="timeline-wrap"><div class="timeline">
         <div class="timeline-head"><div class="timeline-label">פעילות</div><div class="timeline-track">
           ${months.map(m=>`<span class="timeline-month" style="left:${timelinePct(m.getTime(),w.start,w.end)}%">${esc(m.toLocaleDateString("he-IL",{month:"short",year:"2-digit"}))}</span>`).join("")}
@@ -5568,7 +5703,7 @@ function siteTimelinePanel(withFilters=false){
             const point=x.type==="milestone"||x.type==="review";
             return `<div class="timeline-row" ${withFilters?filterAttrs({type:typeLabel[x.type],status:x.raw?.status},[x.label,typeLabel[x.type],x.raw?.status,x.raw?.projectName,x.raw?.subjectName].join(" ")):""}><div class="timeline-label"><span class="timeline-topic-icon">${topicIcon(x.raw?.subjectName||typeLabel[x.type],typeLabel[x.type])}</span><strong>${esc(x.label)}</strong><br>${esc(typeLabel[x.type])}</div><div class="timeline-track"><span class="timeline-today" style="left:${today}%"></span>${point?`<span class="timeline-point ${x.type}" style="left:${p1}%" data-timeline-index="${i}"></span>`:`<span class="timeline-bar ${x.type}" style="left:${l}%;width:${width}%" data-timeline-index="${i}">${esc(x.label)}</span>`}</div></div>`;
         }).join("")||`<div class="timeline-empty">אין פעילויות בטווח הזמן הנוכחי</div>`}
-        <div class="timeline-legend"><span><i class="legend-dot legend-project"></i>פרויקט</span><span><i class="legend-dot legend-paka"></i>פק״ע</span><span><i class="legend-dot legend-milestone"></i>אבן דרך</span><span><i class="legend-dot legend-treatment"></i>טיפול</span><span><i class="legend-dot legend-review"></i>ביקורת</span><span><i class="legend-dot legend-issue"></i>תקלה</span></div>
+        <div class="timeline-legend"><span><i class="legend-dot legend-project"></i>פרויקט</span><span><i class="legend-dot legend-paka"></i>פק״ע</span><span><i class="legend-dot legend-milestone"></i>אבן דרך</span><span><i class="legend-dot legend-treatment"></i>טיפול</span><span><i class="legend-dot legend-review"></i>ביקורת</span>${scheduleIncludeIssues?`<span><i class="legend-dot legend-issue"></i>תקלה</span>`:""}</div>
       </div></div>
     </section>`;
 }
@@ -5576,6 +5711,15 @@ function siteTimelinePanel(withFilters=false){
 function bindTimelineClicks(){
     const w=timelineWindow(),data=timelineData().filter(x=>x.end>=w.start&&x.start<=w.end).sort((a,b)=>a.start-b.start);
     document.querySelectorAll("[data-timeline-index]").forEach(el=>el.onclick=e=>{e.stopPropagation();const x=data[+el.dataset.timelineIndex];if(x)openGenericDrawer(x.raw,x.type)});
+}
+
+function bindScheduleOptions(){
+    const toggle=document.getElementById("scheduleIssuesToggle");
+    if(!toggle)return;
+    toggle.addEventListener("change",()=>{
+        scheduleIncludeIssues=toggle.checked;
+        renderSiteSchedule();
+    });
 }
 
 const _sourceSvgV4=sourceSvg;
@@ -5717,7 +5861,7 @@ function siteDetailsPanel(){
       ["סוג אתר",site.type],["אופי",site.character],["מענה שוטף",site.shotef],
       ["אחזקה מקיפה",site.maintenance],["שיוך",site.relation]
     ].filter(([,value])=>value!==null&&value!==undefined&&String(value).trim()!=="");
-    return `<section class="command-panel site-details-panel"><div class="command-head"><div><div class="command-title">פרטי המחנה</div><div class="command-sub">המידע הקיים במקור הנתונים</div></div></div><div class="site-details-grid">${rows.map(([label,value])=>`<div><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join("")}</div></section>`;
+    return `<section class="command-panel site-details-panel"><div class="command-head"><div><div class="command-title">פרטי המחנה</div></div></div><div class="site-details-grid">${rows.map(([label,value])=>`<div><span>${esc(label)}</span><strong>${esc(value)}</strong></div>`).join("")}</div></section>`;
 }
 
 function siteMapImageFileId(site=state.site){
@@ -6534,7 +6678,7 @@ function attentionPanel(m){
       const d=itemDate(x,["targetTs","targetDate"]);return d && d>=now && d<=now+14*86400000;
     }).length;
     return `<section class="command-panel attention-panel">
-      <div class="command-head"><div><div class="command-title">מה דורש תשומת לב?</div><div class="command-sub">אותות מחושבים מהמידע הקיים</div></div></div>
+      <div class="command-head"><div><div class="command-title">מה דורש תשומת לב?</div></div></div>
       <div class="attention-list">
         <button class="attention-item danger" data-go="projects"><div class="attention-icon">!</div><div><strong>פרויקטים שעברו יעד</strong><small>תאריך הסיום חלף והפרויקט לא סגור</small></div><div class="attention-value">${overdueProjects}</div></button>
         <button class="attention-item danger" data-go="paka"><div class="attention-icon">!</div><div><strong>פק״עות שעברו יעד</strong><small>תאריך היעד חלף והפקודה עדיין פתוחה</small></div><div class="attention-value">${overduePaka}</div></button>
@@ -6586,7 +6730,7 @@ function quickModules(m){
       ["inventory","ציוד ואינוונטר",m.inventory.length,"◇"],["issues","תקלות",m.openIssues.length,"△"],
       ["reviews","ביקורות",m.reviews.length,"▤"],["treatments","טיפולים",m.treatments.length,"⌁"],
       ["projects","פרויקטים",m.projects.length,"▣"],["paka","פק״עות",m.paka.length,"⚒"],
-      ["schedule","לוח זמנים",timelineData().length,"↝"]
+      ["schedule","לוח זמנים",timelineData({includeIssues:false}).length,"↝"]
     ];
     return `<div class="quick-modules">${q.map(x=>`<div class="quick-module qm-${sourceStatus(x[0])}" data-go="${x[0]}">
       <div><b>${x[1]}</b>${x[0]==="schedule"?`<span class="qm-status loaded"><i>↗</i>גאנט ותכנית פעילות</span>`:sourceProgressLabel(x[0],x[2])}</div><i class="qm-icon">${x[3]}</i>
@@ -6605,26 +6749,28 @@ function brandedSiteDashboard(){
         ${siteDetailsPanel()}
         ${quickModules(m)}
         <div class="command-top">
-          <section class="command-panel">
-            <div class="command-head"><div><div class="command-title">מפת אתר אינטראקטיבית</div><div class="command-sub">${mapSubtitle}</div></div><div class="map-head-actions">${mapImage?`<span class="map-layout-status" id="mapLayoutStatus">${layoutLoading?"טוען מיקומים…":state.siteLayout?.error||""}</span><button type="button" class="map-layout-btn" id="mapLayoutEdit" ${layoutLoading?"disabled":""}>מיקום מבנים</button><button type="button" class="map-layout-btn save" id="mapLayoutSave" hidden>שמור מיקומים</button><button type="button" class="map-layout-btn cancel" id="mapLayoutCancel" hidden>בטל</button>`:""}<button class="command-link" data-go="buildings">רשימת מבנים ←</button></div></div>
-            <div class="camp-map">
-              <div class="camp-map-stage">${campusSvg(m)}</div>
-              <div class="camp-building-preview" id="campBuildingPreview"></div>
-              <div class="map-stat">
-                <strong>${sourceStatus("buildings")==="loading" ? "טוען מבנים…" : m.buildings.length+" מבנים"} · ${sourceStatus("rooms")==="loading" ? "טוען חדרים…" : m.rooms.length+" חדרים"}</strong>
-                <span>${sourceStatus("issues")==="loading" ? "תקלות בטעינה" : m.openIssues.length+" תקלות פתוחות"} · ${sourceStatus("paka")==="loading" ? "פק״עות בטעינה" : m.activePaka.length+" פק״עות פעילות"}</span>
+          <div class="command-main-column">
+            <section class="command-panel map-panel">
+              <div class="command-head"><div><div class="command-title">מפת אתר אינטראקטיבית</div><div class="command-sub">${mapSubtitle}</div></div><div class="map-head-actions">${mapImage?`<span class="map-layout-status" id="mapLayoutStatus">${layoutLoading?"טוען מיקומים…":state.siteLayout?.error||""}</span><button type="button" class="map-layout-btn" id="mapLayoutEdit" ${layoutLoading?"disabled":""}>מיקום מבנים</button><button type="button" class="map-layout-btn save" id="mapLayoutSave" hidden>שמור מיקומים</button><button type="button" class="map-layout-btn cancel" id="mapLayoutCancel" hidden>בטל</button>`:""}<button class="command-link" data-go="buildings">רשימת מבנים ←</button></div></div>
+              <div class="camp-map">
+                <div class="camp-map-stage">${campusSvg(m)}</div>
+                <div class="camp-building-preview" id="campBuildingPreview"></div>
+                <div class="map-stat">
+                  <strong>${sourceStatus("buildings")==="loading" ? "טוען מבנים…" : m.buildings.length+" מבנים"} · ${sourceStatus("rooms")==="loading" ? "טוען חדרים…" : m.rooms.length+" חדרים"}</strong>
+                  <span>${sourceStatus("issues")==="loading" ? "תקלות בטעינה" : m.openIssues.length+" תקלות פתוחות"} · ${sourceStatus("paka")==="loading" ? "פק״עות בטעינה" : m.activePaka.length+" פק״עות פעילות"}</span>
+                </div>
+                <div class="map-legend"><span><i style="background:#31a58d"></i>תקין</span><span><i style="background:#ee5662"></i>מוקד תקלה</span><span><i style="background:#f2a62f"></i>בביצוע</span></div>
               </div>
-              <div class="map-legend"><span><i style="background:#31a58d"></i>תקין</span><span><i style="background:#ee5662"></i>מוקד תקלה</span><span><i style="background:#f2a62f"></i>בביצוע</span></div>
-            </div>
-          </section>
+            </section>
+            ${attentionPanel(m)}
+          </div>
           <section class="command-panel pulse-panel">
-            <div class="command-head"><div><div class="command-title">דופק האתר</div><div class="command-sub">מדדים מחושבים בלבד · ללא ערכי ברירת מחדל</div></div></div>
+            <div class="command-head pulse-heading"><div><div class="command-title">דופק האתר</div></div></div>
             ${sitePulseRows(m)}
           </section>
         </div>
-        ${executionPipeline(m)}
-        <div class="command-mid">
-          ${attentionPanel(m)}
+        <div class="command-execution-row">
+          ${executionPipeline(m)}
           ${issueDonutPanel(m)}
         </div>
       </div>`;
@@ -6633,13 +6779,14 @@ function renderSiteSchedule(){
     state.screen="schedule";
     ensureBrandFloatLayer();
     renderShell(`
-      ${hero("site",`לוח זמנים - ${state.site.name}`,"פרויקטים · פק״עות · אבני דרך · טיפולים · ביקורות · תקלות")}
+      ${hero("site",`לוח זמנים - ${state.site.name}`,`פרויקטים · פק״עות · אבני דרך · טיפולים · ביקורות${scheduleIncludeIssues?" · תקלות":""}`)}
       <div class="site-command schedule-screen">
         ${siteTimelinePanel(true)}
       </div>
     `);
     bindTimelineClicks();
     bindEntityFilters("scheduleFilters");
+    bindScheduleOptions();
 }
 
 
