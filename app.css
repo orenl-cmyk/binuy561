@@ -4149,6 +4149,27 @@ body{background:#e8f1f4!important}
     grid-template-columns:repeat(3,minmax(0,1fr));
   }
 }
+
+/* Command selection drills down through division before showing sites. */
+.division-groups{display:grid;gap:14px;padding:14px}
+.division-group{
+  overflow:hidden;border:1px solid #d8e7ed;border-radius:18px;
+  background:linear-gradient(145deg,rgba(255,255,255,.98),rgba(245,250,252,.95));
+  box-shadow:0 9px 24px rgba(27,76,98,.055)
+}
+.division-group-head{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:13px 15px;border-bottom:1px solid #e0ebef;background:#eef7f9
+}
+.division-group-title{display:flex;align-items:center;gap:9px;color:#173f54;font-size:16px;font-weight:900}
+.division-icon{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:#fff;color:#17839a;border:1px solid #cce5eb}
+.division-count{padding:5px 9px;border-radius:999px;background:#fff;color:#547587;border:1px solid #d3e5eb;font-size:11px;font-weight:800}
+.division-group>.camp-grid{padding:13px!important}
+@media(max-width:600px){
+  .division-groups{padding:9px;gap:10px}
+  .division-group-head{align-items:flex-start;padding:11px}
+  .division-group-title{font-size:14px}.division-count{font-size:10px}
+}
 @media(max-width:760px){
   .command-top > .pulse-panel .pulse-grid{
     grid-template-rows:auto;
@@ -4621,4 +4642,49 @@ table tbody tr{transition:.15s ease}table tbody tr:hover{background:#f4fafb!impo
   .table-wrap td{padding:11px!important}
   .budget-tabs{overflow:auto;flex-wrap:nowrap}
   .budget-tabs button{white-space:nowrap;font-size:13px!important}
+}
+
+/* V37 — lightweight, visible headers and a fitted Origami camp photo. */
+.hero{
+  min-height:176px!important;
+  color:#173f53!important;
+  background:linear-gradient(135deg,#fbfeff 0%,#eaf7fb 58%,#e3f2f7 100%)!important;
+  border:1px solid #d2e5ec!important;
+  box-shadow:0 12px 28px rgba(35,86,110,.09)!important;
+}
+.hero-grid{
+  opacity:.52;
+  background-image:linear-gradient(rgba(31,132,157,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(31,132,157,.06) 1px,transparent 1px)!important;
+}
+.hero-kicker{color:#287f96!important;opacity:1!important;font-weight:800!important}
+.hero h2{color:#153f54!important;text-shadow:none!important}
+.hero-meta span{color:#486e80!important;border-color:#c5dfe8!important;background:rgba(255,255,255,.72)!important}
+.hero .back{color:#176f86!important;border-color:#add4df!important;background:#fff!important;box-shadow:0 4px 12px rgba(34,103,126,.06)}
+.hero-illustration{
+  left:2%!important;top:3px!important;width:min(390px,36vw)!important;height:176px!important;
+  opacity:1!important;transform:none!important;
+}
+.hero-illustration img{filter:drop-shadow(0 9px 16px rgba(24,126,158,.08))!important}
+.hero:hover .hero-illustration img{transform:translateY(-2px) scale(1.008)}
+
+.camp-map.has-site-photo{min-height:0!important;overflow:visible!important}
+.camp-map-stage.has-site-photo{
+  width:100%!important;height:auto!important;min-height:0!important;aspect-ratio:1080/500;
+  overflow:hidden!important;cursor:default!important;overscroll-behavior:none!important;touch-action:manipulation;
+}
+.camp-map-stage.has-site-photo svg{
+  display:block!important;width:100%!important;height:100%!important;min-width:0!important;min-height:0!important;
+  max-width:100%!important;overflow:hidden!important;
+}
+
+@media(max-width:600px){
+  .hero{min-height:158px!important;padding:15px 16px!important}
+  .hero-content{max-width:66%;position:relative;z-index:5}
+  .hero h2{font-size:clamp(24px,7vw,32px)!important;line-height:1.05}
+  .hero-kicker{margin-top:16px!important}
+  .hero-meta{gap:3px!important}.hero-meta span{font-size:9px!important;padding:3px 5px!important}
+  .hero-illustration{
+    display:flex!important;left:0!important;top:7px!important;width:42%!important;height:144px!important;
+    opacity:1!important;transform:none!important;transform-origin:center!important;
+  }
 }

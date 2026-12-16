@@ -60,6 +60,28 @@ function apiBodyError(body){
 }
 
 let SITES = [];
+const SITE_LIST_CACHE_KEY = "siteP.sites.v1";
+
+function cacheSites(sites){
+    try{
+        sessionStorage.setItem(
+            SITE_LIST_CACHE_KEY,
+            JSON.stringify({savedAt:Date.now(),sites})
+        );
+    }catch(error){
+        console.warn("[siteP] site list cache write failed",error);
+    }
+}
+
+function cachedSites(){
+    try{
+        const snapshot=JSON.parse(sessionStorage.getItem(SITE_LIST_CACHE_KEY)||"null");
+        return Array.isArray(snapshot?.sites)?snapshot.sites:[];
+    }catch(error){
+        console.warn("[siteP] site list cache read failed",error);
+        return [];
+    }
+}
 
 async function fetchInitialSites(){
     const response = await fetch(apiUrl("/api/sites"), {cache:"no-store"});
@@ -69,6 +91,7 @@ async function fetchInitialSites(){
     if(bodyError) throw new Error(bodyError);
     const sites = data?.sites || data?.payload?.sites || data?.payload || data?.data || data;
     SITES = Array.isArray(sites) ? sites : [];
+    cacheSites(SITES);
     return SITES;
 }
 
@@ -1058,6 +1081,25 @@ function commandGroups(){
 
 }
 
+function divisionGroups(sites){
+    const groups=new Map();
+    arr(sites).forEach(site=>{
+        const division=String(site.ugdaName||"ללא אוגדה").trim()||"ללא אוגדה";
+        if(!groups.has(division))groups.set(division,[]);
+        groups.get(division).push(site);
+    });
+    return [...groups.entries()]
+        .map(([name,divisionSites])=>({
+            name,
+            sites:divisionSites.sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""),"he"))
+        }))
+        .sort((a,b)=>{
+            if(a.name==="ללא אוגדה")return 1;
+            if(b.name==="ללא אוגדה")return -1;
+            return a.name.localeCompare(b.name,"he");
+        });
+}
+
 
 /* =========================================================
    COMMAND RENDER
@@ -1204,6 +1246,7 @@ function renderCommands(){
           </article>`;
     }).join("");
 
+    const activeDivisions=activeGroup?divisionGroups(activeGroup.sites):[];
     const results=activeGroup?`
       <section class="command-results">
         <div class="command-results-head">
@@ -1212,7 +1255,17 @@ function renderCommands(){
             <span>${esc(activeGroup.name)}<small>${activeGroup.sites.length} מחנות במרחב הפיקודי</small></span>
           </div>
         </div>
-        <div class="camp-grid">${activeGroup.sites.map(site=>renderCampCard(site)).join("")}</div>
+        <div class="division-groups">
+          ${activeDivisions.map(division=>`
+            <section class="division-group">
+              <div class="division-group-head">
+                <div class="division-group-title"><span class="division-icon">▦</span><span>${esc(division.name)}</span></div>
+                <span class="division-count">${division.sites.length} ${division.sites.length===1?"אתר":"אתרים"}</span>
+              </div>
+              <div class="camp-grid">${division.sites.map(site=>renderCampCard(site)).join("")}</div>
+            </section>
+          `).join("")}
+        </div>
       </section>`:"";
 
     container.innerHTML=tiles+results;
@@ -1873,7 +1926,7 @@ function illustratedHeroVisual(
 
         <div class="hero-illustration ${esc(className)}" aria-hidden="true">
 
-            <img src="${esc(fileName)}" alt="" decoding="async">
+            <img src="${esc(fileName)}?v=hero-900-v1" alt="" decoding="async" loading="eager" fetchpriority="high">
 
         </div>
 
@@ -3560,6 +3613,24 @@ function openStructure(buildingId=""){
 
     qs.set("api", API_BASE);
     location.href="structure.html?"+qs.toString();
+}
+
+let structureWarmupDone=false;
+function warmStructureView(){
+    if(structureWarmupDone)return;
+    structureWarmupDone=true;
+    [
+        ["prefetch","structure.html","document"],
+        ["prefetch","structure.css","style"],
+        ["prefetch","structure.js","script"],
+        ["preload","building-hero.png?v=hero-900-v1","image"]
+    ].forEach(([rel,href,as])=>{
+        const link=document.createElement("link");
+        link.rel=rel;
+        link.href=href;
+        link.as=as;
+        document.head.appendChild(link);
+    });
 }
 function renderBuildings(){
     openStructure();
@@ -6159,10 +6230,10 @@ function photoCampusSvg(m,imageUrl){
       };
     }).sort((a,b)=>(a.y-b.y)||(a.x-b.x));
 
-    return `<svg class="site-photo-map" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="מפת אתר על גבי תמונת האתר עם ${buildings.length} מבנים">
+    return `<svg class="site-photo-map" viewBox="0 0 ${W} ${H}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="מפת אתר על גבי תמונת האתר עם ${buildings.length} מבנים">
       <defs><linearGradient id="sitePhotoShade" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".04"/><stop offset="1" stop-color="#103b5b" stop-opacity=".14"/></linearGradient></defs>
       <rect width="${W}" height="${H}" rx="24" fill="#edf4f6"/>
-      <image data-site-map-image data-image-key="${esc(siteMapImageKey())}" href="${esc(imageUrl)}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="xMidYMid slice"/>
+      <image data-site-map-image data-image-key="${esc(siteMapImageKey())}" href="${esc(imageUrl)}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="xMidYMid meet"/>
       <rect x="4" y="4" width="${W-8}" height="${H-8}" rx="22" fill="url(#sitePhotoShade)" stroke="rgba(255,255,255,.78)" stroke-width="8"/>
       <g class="camp-buildings">${placed.map(p=>{
         const id=esc(p.building.id);
@@ -6822,8 +6893,8 @@ function brandedSiteDashboard(){
           <div class="command-main-column">
             <section class="command-panel map-panel">
               <div class="command-head"><div><div class="command-title">מפת אתר אינטראקטיבית</div><div class="command-sub">${mapSubtitle}</div></div><div class="map-head-actions">${mapImage?`<span class="map-layout-status" id="mapLayoutStatus">${layoutLoading?"טוען מיקומים…":state.siteLayout?.error||""}</span><button type="button" class="map-layout-btn" id="mapLayoutEdit" ${layoutLoading?"disabled":""}>מיקום מבנים</button><button type="button" class="map-layout-btn save" id="mapLayoutSave" hidden>שמור מיקומים</button><button type="button" class="map-layout-btn cancel" id="mapLayoutCancel" hidden>בטל</button>`:""}<button class="command-link" data-go="buildings">רשימת מבנים ←</button></div></div>
-              <div class="camp-map">
-                <div class="camp-map-stage">${campusSvg(m)}</div>
+              <div class="camp-map${mapImage?" has-site-photo":""}">
+                <div class="camp-map-stage${mapImage?" has-site-photo":""}">${campusSvg(m)}</div>
                 <div class="camp-building-preview" id="campBuildingPreview"></div>
                 <div class="map-stat">
                   <strong>${sourceStatus("buildings")==="loading" ? "טוען מבנים…" : m.buildings.length+" מבנים"} · ${sourceStatus("rooms")==="loading" ? "טוען חדרים…" : m.rooms.length+" חדרים"}</strong>
@@ -6889,6 +6960,7 @@ function renderSiteDashboard(){
     bindTimelineClicks();
     bindCampusMap();
     bindSiteQuickRoutes();
+    warmStructureView();
 
 }
 
@@ -7105,13 +7177,30 @@ window.addEventListener("popstate",()=>{
 
 async function startApp(){
     try{
-        await Promise.allSettled([loadAssets(), fetchInitialSites()]);
-        state.sites = Array.isArray(SITES) ? SITES : [];
-        if(initialSiteId && state.sites.some(site=>String(site.id)===String(initialSiteId))){
+        const cached=cachedSites();
+        const canOpenCached=Boolean(
+            initialSiteId &&
+            cached.some(site=>String(site.id)===String(initialSiteId))
+        );
+        const freshData=Promise.allSettled([loadAssets(),fetchInitialSites()]);
+
+        if(canOpenCached){
+            SITES=cached;
+            state.sites=cached;
             openSite(initialSiteId);
-        }else{
-            renderSites();
+            freshData.then(()=>{
+                state.sites=Array.isArray(SITES)?SITES:state.sites;
+                const freshSite=state.sites.find(site=>String(site.id)===String(initialSiteId));
+                if(freshSite)state.site=freshSite;
+                safeRenderSiteDashboard("fresh site metadata");
+            });
+            return;
         }
+
+        await freshData;
+        state.sites=Array.isArray(SITES)?SITES:[];
+        if(initialSiteId&&state.sites.some(site=>String(site.id)===String(initialSiteId)))openSite(initialSiteId);
+        else renderSites();
     }catch(error){
         console.error("[siteP] startup failed", error);
         renderShell('<section class="panel"><div class="panel-title">טעינת הנתונים נכשלה</div><div class="panel-sub">'+esc(error.message||error)+'</div></section>');

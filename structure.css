@@ -23,3 +23,11 @@
 @media(max-width:650px){
     .arch{display:none}
 }
+
+/* V37 — keep the optimized buildings art visible inside narrow iframes. */
+.arch{height:128px!important}
+@media(max-width:650px){
+    .hero-main{grid-template-columns:minmax(0,1fr) minmax(116px,38vw)!important;padding:18px!important}
+    .arch{display:flex!important;height:104px!important}
+    .arch .hero-buildings-art{transform:none!important}
+}
