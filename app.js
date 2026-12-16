@@ -4245,20 +4245,56 @@ function topicIcon(value,label=""){
     return `<span class="topic-icon topic-${topicKind(value)}" title="${esc(label||value||"כללי")}">${topicIconSvg(value)}</span>`;
 }
 
-function statusTone(value){
+const STATUS_TONE_COLORS=Object.freeze({
+    success:"#299a76",danger:"#d94b58",warning:"#df951b",info:"#2c98bd",neutral:"#718896",
+    draft:"#7b8791",approved:"#168f9a",progress:"#df951b",waiting:"#c48a19",
+    deferred:"#7b52d3",paused:"#68798a",ontrack:"#2f9d82"
+});
+
+const PROJECT_STATUS_TONES=new Map([
+    ["טרם החל","info"],["טרם הוחל","info"],["אושר","approved"],["נדחה","deferred"],
+    ["בזמן","ontrack"],["הושלם","success"],["הסתיים","success"],
+    ["מושהה","paused"],["באיחור","danger"]
+]);
+
+const PAKA_STATUS_TONES=new Map([
+    ["טיוטה","draft"],["חדש","info"],["התקבל","approved"],["בעבודה","progress"],
+    ["ממתין לבדיקות","waiting"],["בדיקות אושרו","approved"],["נסגר חשבון","success"],
+    ["נדחה","deferred"],["סגור","success"],["ממתין לביקורת","waiting"],["באיחור","danger"]
+]);
+
+const PAKA_CLOSED_STATUSES=new Set(["סגור","נסגר חשבון","נדחה"]);
+const PAKA_DONE_STATUSES=new Set(["סגור","נסגר חשבון"]);
+const PROJECT_INACTIVE_STATUSES=new Set(["הושלם","הסתיים","סגור","סגורה","נדחה","מושהה","בוטל"]);
+
+function scopedStatusTone(value,scope=""){
     const text=normalize(value);
-    if(/הושלם|בוצע|סגור|תקין|אושר|פעיל|בתוקף/.test(text)) return "success";
-    if(/נדחה|בוטל|פקע|חריגה|איחור|פתוח|תקלה|לא תקין/.test(text)) return "danger";
-    if(/ממתין|בטיפול|בביצוע|בתהליך|חלקי|טרם/.test(text)) return "warning";
-    if(/חדש|נפתח|מתוכנן/.test(text)) return "info";
+    const scoped=scope==="project"?PROJECT_STATUS_TONES:scope==="paka"?PAKA_STATUS_TONES:null;
+    if(scoped?.has(text))return scoped.get(text);
+    if(/הושלם|הסתיים|בוצע|נסגר חשבון|סגור|תקין|אושר|פעיל|בתוקף/.test(text))return "success";
+    if(/בוטל|פקע|חריגה|איחור|פתוח|תקלה|לא תקין/.test(text))return "danger";
+    if(/נדחה/.test(text))return "deferred";
+    if(/מושהה/.test(text))return "paused";
+    if(/ממתין|בטיפול|בביצוע|בעבודה|בתהליך|חלקי/.test(text))return "warning";
+    if(/חדש|נפתח|מתוכנן|טרם/.test(text))return "info";
     return "neutral";
+}
+
+function statusTone(value,scope=""){return scopedStatusTone(value,scope);}
+function statusColor(value,scope=""){return STATUS_TONE_COLORS[statusTone(value,scope)]||STATUS_TONE_COLORS.neutral;}
+
+function isPakaClosed(value){return PAKA_CLOSED_STATUSES.has(String(value||"").trim());}
+function isPakaDone(value){return PAKA_DONE_STATUSES.has(String(value||"").trim());}
+function isPakaActive(value){return !isPakaClosed(value);}
+function isProjectInactive(value){
+    return PROJECT_INACTIVE_STATUSES.has(String(value||"").trim());
 }
 
 function htmlCell(html){return {html:String(html||"")};}
 
-function statusBadge(value){
+function statusBadge(value,scope=""){
     const label=String(value||"לא הוגדר");
-    return `<span class="status-badge status-${statusTone(label)}"><i></i>${esc(label)}</span>`;
+    return `<span class="status-badge status-${statusTone(label,scope)}"><i></i>${esc(label)}</span>`;
 }
 
 function displayDate(value){
@@ -4285,19 +4321,20 @@ function segmentedBarWidget(title,subtitle,data){
     </article>`;
 }
 
-function pieWidget(title,subtitle,data){
-    const shown=data.slice(0,7);
+function pieWidget(title,subtitle,data,colorFor=null,maxItems=7){
+    const shown=data.slice(0,maxItems);
     const total=shown.reduce((sum,item)=>sum+item.value,0);
+    const colorAt=(item,index)=>typeof colorFor==="function"?colorFor(item,index):ENTITY_COLORS[index%ENTITY_COLORS.length];
     let cursor=0;
     const parts=shown.map((item,index)=>{
         const start=cursor;
         cursor+=total?item.value/total*100:0;
-        return `${ENTITY_COLORS[index%ENTITY_COLORS.length]} ${start}% ${cursor}%`;
+        return `${colorAt(item,index)} ${start}% ${cursor}%`;
     });
     return `<article class="viz-card pie-widget">
         <div class="viz-head"><div><strong>${esc(title)}</strong><span>${esc(subtitle||"")}</span></div></div>
         <div class="pie-layout"><div class="pie-chart" style="--pie:${parts.length?parts.join(","):"#e5edf1 0 100%"}"><span><b>${esc(total.toLocaleString("he-IL"))}</b><small>סה״כ</small></span></div>
-        <div class="viz-legend">${shown.map((item,index)=>`<span><i style="background:${ENTITY_COLORS[index%ENTITY_COLORS.length]}"></i><b>${esc(item.label)}</b><em>${esc(item.value.toLocaleString("he-IL"))}</em></span>`).join("")||"<span>אין נתונים</span>"}</div></div>
+        <div class="viz-legend">${shown.map((item,index)=>`<span><i style="background:${colorAt(item,index)}"></i><b>${esc(item.label)}</b><em>${esc(item.value.toLocaleString("he-IL"))}</em></span>`).join("")||"<span>אין נתונים</span>"}</div></div>
     </article>`;
 }
 
@@ -5927,7 +5964,7 @@ function siteMetrics(){
           projects=arr(c.projects),paka=arr(c.paka),milestones=arr(c.milestones),
           treatments=arr(c.treatments),reviews=arr(c.reviews);
     const openIssues=issues.filter(x=>!isClosedIssue(x));
-    const activePaka=paka.filter(x=>!["סגור","נסגר חשבון","נדחה"].includes(String(x.status||"").trim()));
+    const activePaka=paka.filter(x=>isPakaActive(x.status));
     const avgProgress=paka.length?Math.round(paka.reduce((a,x)=>a+parseProgress(x.progress),0)/paka.length):0;
     const bt=budgetTotals()||{approved:0,drawn:0,remaining:0};
     const readinessDetails=calculateSiteReadiness();
@@ -6140,7 +6177,7 @@ function isoBuildingSvg(building,index,x,y,scale){
     const rooms=arr(cache.rooms).filter(r=>String(r.buildingId)===String(building.id)).length;
     const floors=arr(cache.floors).filter(f=>String(f.buildingId)===String(building.id)).length;
     const issues=arr(cache.issues).filter(i=>String(i.buildingId||i.structureId||"")===String(building.id) && !isClosedIssue(i)).length;
-    const paka=arr(cache.paka).filter(p=>String(p.buildingId||"")===String(building.id) && !["סגור","נסגר חשבון","נדחה"].includes(String(p.status||"").trim())).length;
+    const paka=arr(cache.paka).filter(p=>String(p.buildingId||"")===String(building.id) && isPakaActive(p.status)).length;
     const marker=issues>0?"issue":(paka>0?"work":"ok");
     const markerColor=marker==="issue"?"#ee5662":marker==="work"?"#f2a62f":"#31a58d";
 
@@ -6248,7 +6285,7 @@ function photoCampusSvg(m,imageUrl){
         const rooms=arr(cache.rooms).filter(r=>String(r.buildingId)===String(p.building.id)).length;
         const floors=arr(cache.floors).filter(f=>String(f.buildingId)===String(p.building.id)).length;
         const issues=arr(cache.issues).filter(i=>String(i.buildingId||i.structureId||"")===String(p.building.id)&&!isClosedIssue(i)).length;
-        const paka=arr(cache.paka).filter(item=>String(item.buildingId||"")===String(p.building.id)&&!["סגור","נסגר חשבון","נדחה"].includes(String(item.status||"").trim())).length;
+        const paka=arr(cache.paka).filter(item=>String(item.buildingId||"")===String(p.building.id)&&isPakaActive(item.status)).length;
         const marker=issues>0?"issue":(paka>0?"work":"ok");
         const markerColor=marker==="issue"?"#ee5662":marker==="work"?"#f2a62f":"#31a58d";
         return `<g class="map-building real-building layout-building map-building-dot marker-${marker}" data-building-id="${id}" data-building-name="${esc(name)}" data-building-number="${esc(number)}" data-building-label="${label}" data-building-rooms="${rooms}" data-building-floors="${floors}" data-building-issues="${issues}" data-building-paka="${paka}" data-cluster-index="${p.index}" data-layout-x="${p.xPct}" data-layout-y="${p.yPct}" data-map-x="${p.x}" data-map-y="${p.y}" data-map-scale="1" data-ground-y="0" data-map-extent="30" data-map-min-y="30" transform="translate(${p.x} ${p.y})">
@@ -6784,7 +6821,7 @@ function bindCampusMap(){
     window.addEventListener("resize",refreshRects,{passive:true});
 }
 function executionPipeline(m){
-    const done=m.paka.filter(x=>["סגור","נסגר חשבון"].includes(String(x.status||"").trim())).length;
+    const done=m.paka.filter(x=>isPakaDone(x.status)).length;
     return `<section class="command-panel pipeline-panel">
       <div class="command-head"><div><div class="command-title">פרויקטים ופקודות עבודה</div><div class="command-sub">מהתקציב המאושר ועד מימוש בפועל</div></div><button class="command-link" data-go="budget">הצג פירוט מלא ←</button></div>
       <div class="execution-pipeline">
@@ -6806,11 +6843,11 @@ function attentionPanel(m){
     const now=Date.now();
     const overduePaka=m.paka.filter(x=>{
       const e=itemDate(x,["plannedEndTs","plannedEndDate"]);
-      return e && e<now && !["סגור","נסגר חשבון","נדחה"].includes(String(x.status||"").trim());
+      return normalize(x.status)==="באיחור" || (e && e<now && isPakaActive(x.status));
     }).length;
     const overdueProjects=m.projects.filter(x=>{
       const e=itemDate(x,["estimatedEndTs","estimatedEndDate","endTs","endDate"]);
-      return e && e<now && !["סגור","הושלם","הושלמה","נדחה"].includes(String(x.status||"").trim());
+      return normalize(x.status)==="באיחור" || (e && e<now && !isProjectInactive(x.status));
     }).length;
     const nearMilestones=m.milestones.filter(x=>{
       const d=itemDate(x,["targetTs","targetDate"]);return d && d>=now && d<=now+14*86400000;
@@ -7006,7 +7043,6 @@ function projectPortfolioData(){
         const group=orderProject.get(String(milestone.pakaId||""))||orderProject.get(normalize(milestone.pakaName));
         if(group)group.milestones.push(milestone);
     });
-    const closed=value=>/הושלם|סגור|נסגר|נדחה|בוטל/.test(normalize(value));
     return [...groups.values()].map((group,index)=>{
         const raw=group.raw||{};
         const managerNames=unique([raw.projectManagerName,...group.orders.map(x=>x.projectManagerName),...group.withdrawals.map(x=>x.projectManagerName)]);
@@ -7019,7 +7055,7 @@ function projectPortfolioData(){
         const spent=group.withdrawals.reduce((sum,row)=>sum+numberOrZero(row.amount),0);
         const progressValues=group.orders.map(order=>parseProgress(order.progress));
         const progress=progressValues.length?Math.round(progressValues.reduce((sum,value)=>sum+value,0)/progressValues.length):0;
-        const status=raw.status||(group.orders.length?(group.orders.every(order=>closed(order.status))?"הושלם":"בביצוע"):"בתכנון");
+        const status=raw.status||(group.orders.length?(group.orders.every(order=>isPakaClosed(order.status))?"הושלם":"בביצוע"):"בתכנון");
         const startTs=starts.length?Math.min(...starts):null;
         const estimatedEndTs=ends.length?Math.max(...ends):null;
         return {
@@ -7034,10 +7070,10 @@ function projectPortfolioData(){
             startDate:startTs?displayDate(startTs):"",
             estimatedEndDate:estimatedEndTs?displayDate(estimatedEndTs):"",
             workOrders:group.orders.length,
-            openWorkOrders:group.orders.filter(order=>!closed(order.status)).length,
+            openWorkOrders:group.orders.filter(order=>isPakaActive(order.status)).length,
             milestones:group.milestones.length,
             budget,spent,remaining:budget-spent,
-            overdue:Boolean(estimatedEndTs&&estimatedEndTs<Date.now()&&!closed(status)),
+            overdue:Boolean(normalize(status)==="באיחור"||(estimatedEndTs&&estimatedEndTs<Date.now()&&!isProjectInactive(status))),
             linkedOrders:group.orders
         };
     }).sort((a,b)=>numberOrZero(b.budget)-numberOrZero(a.budget)||a.name.localeCompare(b.name,"he"));
@@ -7046,7 +7082,7 @@ function projectPortfolioData(){
 function renderProjects(){
     state.screen="projects";
     const items=projectPortfolioData();
-    const active=items.filter(item=>!/הושלם|סגור|בוטל|נדחה/.test(normalize(item.status)));
+    const active=items.filter(item=>!isProjectInactive(item.status));
     const totalBudget=items.reduce((sum,item)=>sum+item.budget,0);
     const totalSpent=items.reduce((sum,item)=>sum+item.spent,0);
     const byStatus=groupDistribution(items,item=>item.status||"לא הוגדר");
@@ -7057,7 +7093,7 @@ function renderProjects(){
             ${kpiStatic("פרויקטים",items.length)}${kpiStatic("פעילים",active.length)}${kpiStatic("באיחור",items.filter(item=>item.overdue).length)}${kpiStatic("תקציב משויך",moneyShort(totalBudget))}
         </section>
         <section class="entity-dashboard two-columns">
-            ${pieWidget("פרויקטים לפי סטטוס","מצב הפרויקטים לפי פקודות העבודה",byStatus)}
+            ${pieWidget("פרויקטים לפי סטטוס","מצב הפרויקטים לפי פקודות העבודה",byStatus,item=>statusColor(item.label,"project"),12)}
             ${segmentedBarWidget("תקציב לפי פרויקט",`הוצאות בפועל ${moneyShort(totalSpent)}`,byBudget)}
         </section>
         ${entityFilterBar("projectFilters",{search:"שם פרויקט, נושא, מנהל או קבלן",selects:[
@@ -7071,7 +7107,7 @@ function renderProjects(){
             id:item.id,
             search:[item.name,item.subjectName,item.projectManagerName,item.contractorName,item.status,item.budgetSourceName].join(" "),
             filter:{status:item.status,subject:item.subjectName,manager:item.projectManagerName,contractor:item.contractorName},
-            values:[htmlCell(`<span class="table-topic">${topicIcon(item.subjectName||"פרויקט",item.subjectName||"פרויקט")}<b>${esc(item.name)}</b></span>`),item.subjectName||"—",item.projectManagerName||"—",item.contractorName||"—",item.workOrders,displayDate(item.startTs)||"—",displayDate(item.estimatedEndTs)||"—",htmlCell(statusBadge(item.overdue?"באיחור":item.status)),`${item.progress}%`,moneyShort(item.budget),moneyShort(item.spent)]
+            values:[htmlCell(`<span class="table-topic">${topicIcon(item.subjectName||"פרויקט",item.subjectName||"פרויקט")}<b>${esc(item.name)}</b></span>`),item.subjectName||"—",item.projectManagerName||"—",item.contractorName||"—",item.workOrders,displayDate(item.startTs)||"—",displayDate(item.estimatedEndTs)||"—",htmlCell(statusBadge(item.overdue?"באיחור":item.status,"project")),`${item.progress}%`,moneyShort(item.budget),moneyShort(item.spent)]
         })),"project")}</section>
     </div>`);
     bindRecordRows(items,"project");
@@ -7094,7 +7130,7 @@ function renderPaka(){
             return {id:item.id,search:[item.pakaNumber,item.projectName,item.subjectName,item.projectManagerName,item.contractorName,item.description,status].join(" "),filter:{status,subject:item.subjectName,manager:item.projectManagerName,contractor:item.contractorName},values:[
                 htmlCell(`<span class="table-topic">${topicIcon(item.subjectName||"עבודה",item.subjectName)}<b>${esc(item.pakaNumber||item.name||"פקודה")}</b></span>`),
                 item.projectName||"—",item.subjectName||"—",item.projectManagerName||"—",item.contractorName||"—",
-                displayDate(item.plannedStartDate),displayDate(item.plannedEndDate),htmlCell(statusBadge(status)),item.progress?`${esc(item.progress)}${String(item.progress).includes("%")?"":"%"}`:"—"
+                displayDate(item.plannedStartDate),displayDate(item.plannedEndDate),htmlCell(statusBadge(status,"paka")),item.progress?`${esc(item.progress)}${String(item.progress).includes("%")?"":"%"}`:"—"
             ]};
         }),"paka")}</section>
     </div>`);

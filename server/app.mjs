@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { configStatus } from "./config.mjs";
 import { SOURCE_CONFIG, extractInstances, transformSites, transformSourceResponse } from "./transforms.mjs";
+import { queryEntityWithSchemaFallback } from "./schema-compat.mjs";
 import { UpstreamError } from "./origami.mjs";
 import { createLayoutStore } from "./layout-store.mjs";
 
@@ -232,9 +233,20 @@ export function createAppServer({
 } = {}) {
   if (!config || !origamiClient) throw new Error("config and origamiClient are required");
   const cache = createCache();
+  const schemaResolutionCache = new Map();
   const layoutStore = createLayoutStore({ directory: layoutsDir });
+  const queryCompatibleEntity = (options) => queryEntityWithSchemaFallback({
+    queryEntity: (query) => origamiClient.queryEntity(query),
+    cache: schemaResolutionCache,
+    hasRows: (body) => extractInstances(body).length > 0,
+    ...options
+  });
   const loadSites = () => cache.get("sites", config.sitesCacheTtlMs, async () => {
-    const upstream = await origamiClient.queryEntity({ entity: config.sitesEntity, count: 500 });
+    const upstream = await queryCompatibleEntity({
+      cacheKey: "sites",
+      entity: config.sitesEntity,
+      count: 500
+    });
     const instances = extractInstances(upstream);
     const result = transformSites(upstream);
     if (instances.length && result.length !== instances.length) {
@@ -342,7 +354,8 @@ export function createAppServer({
         }
         const skip = clamp(input.skip, 0, 0, 1000000);
         const count = clamp(input.count, 500, 1, 500);
-        const upstream = await origamiClient.queryEntity({
+        const upstream = await queryCompatibleEntity({
+          cacheKey: `source:${source}`,
           entity: sourceConfig.entity,
           skip,
           count,

@@ -4553,6 +4553,8 @@ table{font-size:10px!important}
 .status-badge{--status:#718896;display:inline-flex;align-items:center;gap:6px;width:max-content;max-width:100%;padding:5px 8px;border-radius:999px;background:color-mix(in srgb,var(--status) 10%,white);border:1px solid color-mix(in srgb,var(--status) 23%,white);color:color-mix(in srgb,var(--status) 82%,#173a4c);font-size:10px;font-weight:850;white-space:nowrap}
 .status-badge i{width:7px;height:7px;border-radius:50%;background:var(--status);box-shadow:0 0 0 3px color-mix(in srgb,var(--status) 13%,transparent)}
 .status-success{--status:#299a76}.status-danger{--status:#d94b58}.status-warning{--status:#df951b}.status-info{--status:#2c98bd}.status-neutral{--status:#718896}
+.status-draft{--status:#7b8791}.status-approved{--status:#168f9a}.status-progress{--status:#df951b}.status-waiting{--status:#c48a19}
+.status-deferred{--status:#7b52d3}.status-paused{--status:#68798a}.status-ontrack{--status:#2f9d82}
 
 .rich-inventory-grid{grid-template-columns:repeat(auto-fit,minmax(270px,1fr))!important}
 .rich-entity-card{position:relative;min-height:225px!important;overflow:hidden;padding:14px!important}

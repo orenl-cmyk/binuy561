@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import jsonata from "jsonata";
+import { addSchemaFieldAliases, schemaCandidates, schemaEquivalent } from "./schema-compat.mjs";
 
 const transformSource = JSON.parse(
   readFileSync(new URL("./transforms.json", import.meta.url), "utf8")
@@ -121,9 +122,11 @@ function fieldIndex(row) {
       field.name
     ];
     for (const name of names) {
-      const key = normalizeName(name);
-      if (key && (!index.has(key) || (!hasValue(index.get(key)) && hasValue(field.value)))) {
-        index.set(key, field.value);
+      for (const candidate of schemaCandidates("fields", name)) {
+        const key = normalizeName(candidate);
+        if (key && (!index.has(key) || (!hasValue(index.get(key)) && hasValue(field.value)))) {
+          index.set(key, field.value);
+        }
       }
     }
   }
@@ -173,8 +176,21 @@ export function extractInstances(body) {
 function namedGroupIndex(row) {
   const result = new Map();
   for (const group of array(row?.field_groups)) {
-    const groupName = normalizeName(group?.field_group_name || group?.group_name || group?.name || group?.title);
-    if (groupName) result.set(groupName, fieldIndex(group));
+    const names = [
+      group?.field_group_name,
+      group?.group_name,
+      group?.name,
+      group?.title,
+      group?.field_group_data?.group_data_name,
+      group?.group_data_name
+    ];
+    const index = fieldIndex(group);
+    for (const name of names) {
+      for (const candidate of schemaCandidates("groups", name)) {
+        const key = normalizeName(candidate);
+        if (key) result.set(key, index);
+      }
+    }
   }
   return result;
 }
@@ -321,6 +337,10 @@ function enrichSourceRow(source, row, transformed = {}) {
     if (Number.isFinite(remainingBalance)) result.remainingBalance = remainingBalance;
   }
 
+  if (source === "projects") {
+    withValue(result, "status", text(field("project_status", "סטטוס")));
+  }
+
   return result;
 }
 
@@ -367,15 +387,16 @@ function contractFromRow(row) {
 }
 
 export async function transformSourceResponse(source, body) {
+  const compatibleBody = addSchemaFieldAliases(body);
   if (source === "contracts") {
-    return extractInstances(body).map(contractFromRow).filter((row) => row.id);
+    return extractInstances(compatibleBody).map(contractFromRow).filter((row) => row.id);
   }
   const expression = compiledTransforms.get(source);
   if (!expression) throw new Error(`Unknown transform source: ${source}`);
-  const result = await expression.evaluate({ payload: body });
+  const result = await expression.evaluate({ payload: compatibleBody });
   if (result == null) return [];
   const values = Array.isArray(result) ? result : [result];
-  const instances = extractInstances(body);
+  const instances = extractInstances(compatibleBody);
   const meaningful = (value) => {
     if (value == null) return false;
     if (typeof value === "string") return value.trim() !== "";
@@ -400,7 +421,7 @@ function assetRows(body) {
         group?.group_data_name ||
         ""
       );
-      return name === "g_269";
+      return schemaEquivalent("groups", name, "g_269");
     });
 
     for (const group of (namedAssetGroups.length ? namedAssetGroups : groups)) {

@@ -164,6 +164,44 @@ test("transforms linked maintenance contract dates, balance and contractor", asy
   assert.equal(contracts[0].balance, 125000);
 });
 
+test("keeps project and work-order statuses when Origami sends the proposed data names", async () => {
+  const projectBody = {
+    data: { instance_data: [{
+      _id: "c".repeat(24),
+      field_groups: [{ fields_data: {
+        name: field("project_name", "שם פרויקט", "שדרוג תשתיות"),
+        status: field("project_status", "סטטוס", "נדחה"),
+        site: field("projects_base", "מחנה", { instance_id: "4".repeat(24), text: "ציפורית" }),
+        start: field("project_SD", "תאריך התחלה", { text: "01/01/2027", timestamp: 1798761600 }),
+        end: field("project_ED", "תאריך סיום משוער", { text: "31/12/2027", timestamp: 1830211200 })
+      } }]
+    }] }
+  };
+  const projects = await transformSourceResponse("projects", projectBody);
+  assert.equal(projects[0].name, "שדרוג תשתיות");
+  assert.equal(projects[0].status, "נדחה");
+  assert.equal(projects[0].siteName, "ציפורית");
+  assert.equal(projects[0].startDate, "01/01/2027");
+
+  const pakaBody = {
+    data: { instance_data: [{
+      _id: "d".repeat(24),
+      field_groups: [{ fields_data: {
+        number: field("pakas_details_pakaNumber2", "מס' פק\"ע", "פקע-17"),
+        status: field("pakas_details_status", "סטטוס", "ממתין לבדיקות"),
+        site: field("pakas_details_base", "מחנה", { instance_id: "4".repeat(24), text: "ציפורית" }),
+        project: field("pakas_project", "פרויקט", { instance_id: "c".repeat(24), text: "שדרוג תשתיות" }),
+        progress: field("pakas_completionPct", "אחוז ביצוע", "75")
+      } }]
+    }] }
+  };
+  const orders = await transformSourceResponse("paka", pakaBody);
+  assert.equal(orders[0].pakaNumber, "פקע-17");
+  assert.equal(orders[0].status, "ממתין לבדיקות");
+  assert.equal(orders[0].projectName, "שדרוג תשתיות");
+  assert.equal(orders[0].progress, "75");
+});
+
 test("all extracted JSONata transforms compile and empty responses stay empty", async () => {
   for (const source of Object.keys(SOURCE_CONFIG)) {
     const result = await transformSourceResponse(source, { data: { instance_data: [] } });

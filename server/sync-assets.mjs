@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { loadConfig } from "./config.mjs";
 import { createOrigamiClient } from "./origami.mjs";
 import { transformAssetEntries } from "./transforms.mjs";
+import { queryEntityWithSchemaFallback } from "./schema-compat.mjs";
 
 const config = loadConfig();
 const assetsDir = config.localAssetsDir
@@ -12,10 +13,12 @@ const assetsDir = config.localAssetsDir
 const client = createOrigamiClient(config);
 
 await mkdir(assetsDir, { recursive: true });
-const upstream = await client.queryEntity({
+const upstream = await queryEntityWithSchemaFallback({
+  queryEntity: (query) => client.queryEntity(query),
   entity: "e_124",
   count: 500,
-  returnGroups: ["g_269", "g_268"]
+  returnGroups: ["g_269", "g_268"],
+  hasRows: (body) => Object.keys(transformAssetEntries(body)).length > 0
 });
 const entries = transformAssetEntries(upstream);
 const uniqueIds = [...new Set(Object.values(entries).map((entry) => entry.fileId))];
