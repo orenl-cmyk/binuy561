@@ -331,7 +331,7 @@ export function createAppServer({
       }
       if (layoutMatch && request.method === "PUT") {
         const input = await readJson(request, config.maxRequestBodyBytes);
-        json(response, 200, await layoutStore.save(layoutMatch[1], input.positions));
+        json(response, 200, await layoutStore.save(layoutMatch[1], input));
         return;
       }
 

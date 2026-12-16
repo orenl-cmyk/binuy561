@@ -188,6 +188,7 @@ const state = {
     siteLayout:{
         siteId:"",
         positions:{},
+        systemPositions:{},
         status:"idle",
         updatedAt:null,
         error:""
@@ -1572,6 +1573,7 @@ async function openSite(siteId){
     state.siteLayout={
         siteId:String(state.site.id||""),
         positions:{},
+        systemPositions:{},
         status:"loading",
         updatedAt:null,
         error:""
@@ -4205,6 +4207,22 @@ function inventorySubject(item){
     return String(item?.subjectName||item?.subject||"ללא נושא").trim()||"ללא נושא";
 }
 
+function inventoryManagement(item){
+    return String(item?.management||item?.inventoryManagement||item?.managementMode||"").trim();
+}
+
+function isElectromechanicalSystem(item){
+    const management=normalize(inventoryManagement(item));
+    return /אלקטרו[\s־-]*מכ/.test(management)||/electro[\s-]*mechan/.test(management);
+}
+
+function linkedBuildingForSystem(item,buildings){
+    const buildingId=String(item?.buildingId||item?.structureId||"").trim();
+    const buildingNameKey=normalize(item?.buildingName||item?.buildingDescription||"");
+    return arr(buildings).find(building=>buildingId&&String(building?.id||building?.buildingId||"")===buildingId) ||
+        arr(buildings).find(building=>buildingNameKey&&normalize(buildingName(building))===buildingNameKey) || null;
+}
+
 function topicValue(record){
     return String(
         record?.subjectName || record?.subject || record?.issueType ||
@@ -6076,6 +6094,7 @@ async function loadSiteLayout(siteId){
       state.siteLayout={
         siteId:id,
         positions:body?.positions&&typeof body.positions==="object"?body.positions:{},
+        systemPositions:body?.systemPositions&&typeof body.systemPositions==="object"?body.systemPositions:{},
         status:"loaded",
         updatedAt:body?.updatedAt||null,
         error:""
@@ -6083,21 +6102,21 @@ async function loadSiteLayout(siteId){
     }catch(error){
       if(String(state.site?.id||"")!==id)return;
       console.warn("[SITE MAP] layout load failed",error);
-      state.siteLayout={siteId:id,positions:{},status:"error",updatedAt:null,error:"לא ניתן היה לטעון מיקומים"};
+      state.siteLayout={siteId:id,positions:{},systemPositions:{},status:"error",updatedAt:null,error:"לא ניתן היה לטעון מיקומים"};
     }
     if(state.screen==="site")safeRenderSiteDashboard("site layout loaded");
 }
 
-async function saveSiteLayout(positions){
+async function saveSiteLayout(positions,systemPositions){
     const siteId=String(state.site?.id||"");
     const response=await fetch(siteLayoutPath(siteId),{
       method:"PUT",
       headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({positions})
+      body:JSON.stringify({positions,systemPositions})
     });
     const body=await response.json().catch(()=>({}));
     if(!response.ok)throw new Error(body?.error?.message||"שמירת המיקומים נכשלה");
-    state.siteLayout={siteId,positions:body.positions||{},status:"loaded",updatedAt:body.updatedAt||null,error:""};
+    state.siteLayout={siteId,positions:body.positions||{},systemPositions:body.systemPositions||{},status:"loaded",updatedAt:body.updatedAt||null,error:""};
     return state.siteLayout;
 }
 
@@ -6247,6 +6266,9 @@ function photoCampusSvg(m,imageUrl){
     const positions=state.siteLayout?.siteId===String(state.site?.id||"")
       ? (state.siteLayout.positions||{})
       : {};
+    const systemPositions=state.siteLayout?.siteId===String(state.site?.id||"")
+      ? (state.siteLayout.systemPositions||{})
+      : {};
     const W=1080,H=500;
     const count=Math.max(1,buildings.length);
     const columns=Math.max(1,Math.ceil(Math.sqrt(count*1.7)));
@@ -6267,11 +6289,39 @@ function photoCampusSvg(m,imageUrl){
       };
     }).sort((a,b)=>(a.y-b.y)||(a.x-b.x));
 
-    return `<svg class="site-photo-map" viewBox="0 0 ${W} ${H}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="מפת אתר על גבי תמונת האתר עם ${buildings.length} מבנים">
+    const placementByBuildingId=new Map(placed.map(item=>[String(item.building?.id||""),item]));
+    const systemGroups=new Map();
+    arr(cache.inventory).filter(isElectromechanicalSystem).forEach(system=>{
+      if(!/^[a-f0-9]{24}$/i.test(String(system?.id||"")))return;
+      const building=linkedBuildingForSystem(system,buildings);
+      const placement=building?placementByBuildingId.get(String(building.id||"")):null;
+      if(!building||!placement)return;
+      const key=String(building.id||"");
+      if(!systemGroups.has(key))systemGroups.set(key,[]);
+      systemGroups.get(key).push({system,building,placement});
+    });
+    const offsetSlots=[
+      {x:38,y:-30},{x:-40,y:-24},{x:40,y:30},{x:-42,y:32},
+      {x:0,y:-46},{x:0,y:48},{x:58,y:0},{x:-60,y:0}
+    ];
+    const placedSystems=[];
+    systemGroups.forEach(group=>group.forEach((entry,index)=>{
+      const saved=systemPositions[String(entry.system.id||"")];
+      const slot=offsetSlots[index%offsetSlots.length];
+      const ring=Math.floor(index/offsetSlots.length)+1;
+      const defaultX=entry.placement.x+slot.x*ring;
+      const defaultY=entry.placement.y+slot.y*ring;
+      const xPct=Number.isFinite(Number(saved?.x))?Number(saved.x):Math.max(2,Math.min(98,defaultX/W*100));
+      const yPct=Number.isFinite(Number(saved?.y))?Number(saved.y):Math.max(4,Math.min(96,defaultY/H*100));
+      placedSystems.push({...entry,index,xPct,yPct,x:W*xPct/100,y:H*yPct/100});
+    }));
+
+    return `<svg class="site-photo-map" viewBox="0 0 ${W} ${H}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="מפת אתר על גבי תמונת האתר עם ${buildings.length} מבנים ו-${placedSystems.length} מערכות אלקטרומכניות">
       <defs><linearGradient id="sitePhotoShade" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".04"/><stop offset="1" stop-color="#103b5b" stop-opacity=".14"/></linearGradient></defs>
       <rect width="${W}" height="${H}" rx="24" fill="#edf4f6"/>
       <image data-site-map-image data-image-key="${esc(siteMapImageKey())}" href="${esc(imageUrl)}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="xMidYMid meet"/>
       <rect x="4" y="4" width="${W-8}" height="${H-8}" rx="22" fill="url(#sitePhotoShade)" stroke="rgba(255,255,255,.78)" stroke-width="8"/>
+      <g class="map-system-links">${placedSystems.map(item=>`<line data-system-link="${esc(item.system.id)}" x1="${item.placement.x}" y1="${item.placement.y}" x2="${item.x}" y2="${item.y}"/>`).join("")}</g>
       <g class="camp-buildings">${placed.map(p=>{
         const id=esc(p.building.id);
         const name=buildingName(p.building)||"מבנה ללא שם";
@@ -6288,7 +6338,7 @@ function photoCampusSvg(m,imageUrl){
         const paka=arr(cache.paka).filter(item=>String(item.buildingId||"")===String(p.building.id)&&isPakaActive(item.status)).length;
         const marker=issues>0?"issue":(paka>0?"work":"ok");
         const markerColor=marker==="issue"?"#ee5662":marker==="work"?"#f2a62f":"#31a58d";
-        return `<g class="map-building real-building layout-building map-building-dot marker-${marker}" data-building-id="${id}" data-building-name="${esc(name)}" data-building-number="${esc(number)}" data-building-label="${label}" data-building-rooms="${rooms}" data-building-floors="${floors}" data-building-issues="${issues}" data-building-paka="${paka}" data-cluster-index="${p.index}" data-layout-x="${p.xPct}" data-layout-y="${p.yPct}" data-map-x="${p.x}" data-map-y="${p.y}" data-map-scale="1" data-ground-y="0" data-map-extent="30" data-map-min-y="30" transform="translate(${p.x} ${p.y})">
+        return `<g class="map-building real-building map-layout-item layout-building map-building-dot marker-${marker}" data-building-id="${id}" data-building-name="${esc(name)}" data-building-number="${esc(number)}" data-building-label="${label}" data-building-rooms="${rooms}" data-building-floors="${floors}" data-building-issues="${issues}" data-building-paka="${paka}" data-cluster-index="${p.index}" data-layout-x="${p.xPct}" data-layout-y="${p.yPct}" data-map-x="${p.x}" data-map-y="${p.y}" data-map-scale="1" data-ground-y="0" data-map-extent="30" data-map-min-y="30" transform="translate(${p.x} ${p.y})">
           <circle class="map-dot-halo" cx="0" cy="0" r="19" fill="#fff" fill-opacity=".94"/>
           <circle class="map-dot-core" cx="0" cy="0" r="14" fill="${markerColor}"/>
           <text class="map-dot-number" x="0" y="0" dy=".35em" text-anchor="middle">${visibleNumber}</text>
@@ -6298,6 +6348,27 @@ function photoCampusSvg(m,imageUrl){
             <text class="map-dot-tooltip-number" x="0" y="14" text-anchor="middle">${tooltipNumber}</text>
           </g>
           <circle class="building-hitbox" cx="0" cy="0" r="30" fill="transparent"/>
+        </g>`;
+      }).join("")}</g>
+      <g class="map-systems">${placedSystems.map(item=>{
+        const system=item.system;
+        const systemName=String(system.name||system.inventoryName||system.systemDescription||"מערכת אלקטרומכנית");
+        const buildingLabel=buildingName(item.building)||system.buildingName||"מבנה לא מוגדר";
+        const shortName=systemName.length>30?systemName.slice(0,29)+"…":systemName;
+        const tooltipX=item.x<120?104:(item.x>W-120?-104:0);
+        const tooltipY=item.y<78?48:-48;
+        const kind=topicKind(inventorySubject(system));
+        return `<g class="map-system map-layout-item system-${kind}" data-system-id="${esc(system.id)}" data-linked-building-id="${esc(item.building.id)}" data-system-label="${esc(systemName)}" data-map-x="${item.x}" data-map-y="${item.y}" data-map-scale="1" data-ground-y="0" data-map-extent="24" data-map-min-y="24" transform="translate(${item.x} ${item.y})">
+          <title>${esc(systemName)} · ${esc(buildingLabel)}</title>
+          <circle class="map-system-halo" cx="0" cy="0" r="17"/>
+          <rect class="map-system-core" x="-11" y="-11" width="22" height="22" rx="7"/>
+          <path class="map-system-glyph" d="M0-7V7M-7 0H7M-5-5 5 5M5-5-5 5M0-3.2a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 1 0 0-6.4Z"/>
+          <g class="map-system-tooltip" transform="translate(${tooltipX} ${tooltipY})" aria-hidden="true">
+            <rect x="-106" y="-23" width="212" height="48" rx="11"/>
+            <text class="map-system-tooltip-name" x="0" y="-4" text-anchor="middle">${esc(shortName)}</text>
+            <text class="map-system-tooltip-building" x="0" y="14" text-anchor="middle">משויך למבנה ${esc(buildingLabel)}</text>
+          </g>
+          <circle class="system-hitbox" cx="0" cy="0" r="24" fill="transparent"/>
         </g>`;
       }).join("")}</g>
     </svg>`;
@@ -6455,9 +6526,11 @@ function bindCampusMap(){
     let activeCluster=null;
     let clusterCursor=0;
     let dragging=false,startX=0,startScroll=0,moved=false;
-    let editMode=false,buildingDrag=null,editSnapshot=null,hoverHideTimer=0;
+    let editMode=false,layoutDrag=null,editSnapshot=null,hoverHideTimer=0;
 
     const buildings=[...stage.querySelectorAll(".real-building[data-building-id]")];
+    const systems=[...stage.querySelectorAll(".map-system[data-system-id]")];
+    const layoutItems=[...buildings,...systems];
     const svg=stage.querySelector("svg");
     const editable=Boolean(svg?.classList.contains("site-photo-map"));
     const siteImage=stage.querySelector("[data-site-map-image]");
@@ -6478,11 +6551,11 @@ function bindCampusMap(){
         y:box.y+(e.clientY-rect.top)/rect.height*box.height
       };
     };
-    const capturePositions=()=>{
+    const capturePositionMap=(elements,idKey)=>{
       const box=svg.viewBox.baseVal;
       const result={};
-      buildings.forEach(el=>{
-        const id=String(el.dataset.buildingId||"");
+      elements.forEach(el=>{
+        const id=String(el.dataset[idKey]||"");
         if(!/^[a-f0-9]{24}$/i.test(id))return;
         result[id]={
           x:Math.round((Number(el.dataset.mapX||0)-box.x)/box.width*10000)/100,
@@ -6491,12 +6564,29 @@ function bindCampusMap(){
       });
       return result;
     };
-    const updateBuildingPosition=(el,x,y)=>{
+    const captureLayout=()=>({
+      positions:capturePositionMap(buildings,"buildingId"),
+      systemPositions:capturePositionMap(systems,"systemId")
+    });
+    const updateSystemLinks=()=>{
+      const buildingById=new Map(buildings.map(el=>[String(el.dataset.buildingId||""),el]));
+      systems.forEach(el=>{
+        const link=stage.querySelector(`[data-system-link="${el.dataset.systemId||""}"]`);
+        const building=buildingById.get(String(el.dataset.linkedBuildingId||""));
+        if(!link||!building)return;
+        link.setAttribute("x1",building.dataset.mapX||"0");
+        link.setAttribute("y1",building.dataset.mapY||"0");
+        link.setAttribute("x2",el.dataset.mapX||"0");
+        link.setAttribute("y2",el.dataset.mapY||"0");
+      });
+    };
+    const updateLayoutItemPosition=(el,x,y)=>{
       const scale=Number(el.dataset.mapScale||.78);
       const groundY=Number(el.dataset.groundY||90);
       el.dataset.mapX=String(x);
       el.dataset.mapY=String(y);
       el.setAttribute("transform",`translate(${x} ${y-groundY*scale}) scale(${scale})`);
+      updateSystemLinks();
     };
     const positionBounds=el=>{
       const box=svg.viewBox.baseVal;
@@ -6508,11 +6598,12 @@ function bindCampusMap(){
     const setEditorUi=enabled=>{
       editMode=enabled;
       stage.classList.toggle("layout-editing",enabled);
-      buildings.forEach(el=>{
+      layoutItems.forEach(el=>{
         if(enabled){
           el.setAttribute("tabindex","0");
           el.setAttribute("role","button");
-          el.setAttribute("aria-label",`${el.dataset.buildingLabel||"מבנה"} · גרירה או חיצים להזזת המיקום`);
+          const label=el.dataset.systemLabel||el.dataset.buildingLabel||"פריט מפה";
+          el.setAttribute("aria-label",`${label} · גרירה או חיצים להזזת המיקום`);
         }else{
           el.removeAttribute("tabindex");
           el.removeAttribute("role");
@@ -6522,7 +6613,7 @@ function bindCampusMap(){
       if(editButton)editButton.hidden=enabled;
       if(saveButton)saveButton.hidden=!enabled;
       if(cancelButton)cancelButton.hidden=!enabled;
-      if(layoutStatus)layoutStatus.textContent=enabled?"גרור מבנה או השתמש בחיצים למיקום מדויק":"";
+      if(layoutStatus)layoutStatus.textContent=enabled?"גרור מבנה או מערכת, או השתמש בחיצים למיקום מדויק":"";
     };
 
     const geometry=()=>buildings.map(el=>{
@@ -6687,14 +6778,18 @@ function bindCampusMap(){
       editButton.onclick=()=>{
         if(!editable)return;
         hidePreview();
-        editSnapshot=JSON.parse(JSON.stringify(state.siteLayout?.positions||{}));
-        state.siteLayout.positions=capturePositions();
+        editSnapshot={
+          positions:JSON.parse(JSON.stringify(state.siteLayout?.positions||{})),
+          systemPositions:JSON.parse(JSON.stringify(state.siteLayout?.systemPositions||{}))
+        };
+        Object.assign(state.siteLayout,captureLayout());
         setEditorUi(true);
       };
     }
     if(cancelButton){
       cancelButton.onclick=()=>{
-        state.siteLayout.positions=editSnapshot||{};
+        state.siteLayout.positions=editSnapshot?.positions||{};
+        state.siteLayout.systemPositions=editSnapshot?.systemPositions||{};
         setEditorUi(false);
         renderSiteDashboard();
       };
@@ -6704,7 +6799,8 @@ function bindCampusMap(){
         saveButton.disabled=true;
         if(layoutStatus)layoutStatus.textContent="שומר מיקומים…";
         try{
-          await saveSiteLayout(capturePositions());
+          const layout=captureLayout();
+          await saveSiteLayout(layout.positions,layout.systemPositions);
           setEditorUi(false);
           if(layoutStatus)layoutStatus.textContent="המיקומים נשמרו";
         }catch(error){
@@ -6716,7 +6812,7 @@ function bindCampusMap(){
       };
     }
 
-    buildings.forEach(el=>el.addEventListener("keydown",e=>{
+    layoutItems.forEach(el=>el.addEventListener("keydown",e=>{
       if(!editMode||!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key))return;
       e.preventDefault();
       const {box,extent,minY}=positionBounds(el);
@@ -6725,14 +6821,18 @@ function bindCampusMap(){
       const dy=e.key==="ArrowUp"?-step:e.key==="ArrowDown"?step:0;
       const x=Math.max(box.x+extent,Math.min(box.x+box.width-extent,Number(el.dataset.mapX||0)+dx));
       const y=Math.max(box.y+minY,Math.min(box.y+box.height-minY,Number(el.dataset.mapY||0)+dy));
-      updateBuildingPosition(el,x,y);
-      state.siteLayout.positions=capturePositions();
+      updateLayoutItemPosition(el,x,y);
+      Object.assign(state.siteLayout,captureLayout());
       if(layoutStatus)layoutStatus.textContent="שינויים טרם נשמרו";
       refreshRects();
     }));
 
     stage.addEventListener("pointermove",e=>{
-      if(editMode || buildingDrag || dragging || e.target.closest?.(".camp-building-preview"))return;
+      if(editMode || layoutDrag || dragging || e.target.closest?.(".camp-building-preview"))return;
+      if(e.target.closest?.(".map-system")){
+        if(activeEl)schedulePreviewHide();
+        return;
+      }
       ensureFreshRects();
       const activeHit=activeEl?hitboxes.find(h=>h.el===activeEl):null;
       if(activeHit && e.clientX>=activeHit.left-6&&e.clientX<=activeHit.right+6&&e.clientY>=activeHit.top-6&&e.clientY<=activeHit.bottom+6){
@@ -6752,6 +6852,12 @@ function bindCampusMap(){
 
     stage.addEventListener("click",e=>{
       if(editMode||e.target.closest?.(".camp-building-preview")||moved)return;
+      const systemEl=e.target.closest?.(".map-system[data-system-id]");
+      if(systemEl){
+        const item=arr((getCache()||{}).inventory).find(row=>String(row.id||"")===String(systemEl.dataset.systemId||""));
+        if(item)openInventoryDrawer(item);
+        return;
+      }
       ensureFreshRects();
       const resolved=resolveAt(e.clientX,e.clientY)||activeEl;
       if(!resolved)return;
@@ -6766,38 +6872,39 @@ function bindCampusMap(){
     stage.addEventListener("pointerdown",e=>{
       if(e.target.closest?.(".camp-building-preview"))return;
       ensureFreshRects();
+      moved=false;
       if(editMode){
-        const el=e.target.closest?.(".real-building")||resolveAt(e.clientX,e.clientY);
+        const el=e.target.closest?.(".map-layout-item")||resolveAt(e.clientX,e.clientY);
         if(!el)return;
         const point=mapPoint(e);
-        buildingDrag={
+        layoutDrag={
           el,
           pointerId:e.pointerId,
           startPoint:point,
           startX:Number(el.dataset.mapX||0),
           startY:Number(el.dataset.mapY||0)
         };
-        moved=false;
         stage.setPointerCapture?.(e.pointerId);
         stage.classList.add("moving-building");
         e.preventDefault();
         return;
       }
+      if(e.target.closest?.(".map-system"))return;
       if(resolveAt(e.clientX,e.clientY))return;
-      dragging=true;moved=false;startX=e.clientX;startScroll=stage.scrollLeft;
+      dragging=true;startX=e.clientX;startScroll=stage.scrollLeft;
       stage.setPointerCapture?.(e.pointerId);stage.classList.add("dragging");
     });
     stage.addEventListener("pointermove",e=>{
-      if(buildingDrag){
+      if(layoutDrag){
         const point=mapPoint(e);
-        const {box,extent,minY}=positionBounds(buildingDrag.el);
-        const dx=point.x-buildingDrag.startPoint.x;
-        const dy=point.y-buildingDrag.startPoint.y;
-        const x=Math.max(box.x+extent,Math.min(box.x+box.width-extent,buildingDrag.startX+dx));
-        const y=Math.max(box.y+minY,Math.min(box.y+box.height-minY,buildingDrag.startY+dy));
+        const {box,extent,minY}=positionBounds(layoutDrag.el);
+        const dx=point.x-layoutDrag.startPoint.x;
+        const dy=point.y-layoutDrag.startPoint.y;
+        const x=Math.max(box.x+extent,Math.min(box.x+box.width-extent,layoutDrag.startX+dx));
+        const y=Math.max(box.y+minY,Math.min(box.y+box.height-minY,layoutDrag.startY+dy));
         if(Math.abs(dx)>1||Math.abs(dy)>1)moved=true;
-        updateBuildingPosition(buildingDrag.el,x,y);
-        state.siteLayout.positions=capturePositions();
+        updateLayoutItemPosition(layoutDrag.el,x,y);
+        Object.assign(state.siteLayout,captureLayout());
         if(layoutStatus)layoutStatus.textContent="שינויים טרם נשמרו";
         refreshRects();
         return;
@@ -6809,8 +6916,8 @@ function bindCampusMap(){
       refreshRects();
     });
     const stop=e=>{
-      if(buildingDrag){
-        buildingDrag=null;
+      if(layoutDrag){
+        layoutDrag=null;
         stage.classList.remove("moving-building");
       }
       dragging=false;stage.classList.remove("dragging");refreshRects();
@@ -6918,8 +7025,12 @@ function brandedSiteDashboard(){
     const m=siteMetrics();
     const mapImage=siteMapImageUrl();
     const layoutLoading=state.siteLayout?.status==="loading";
+    const mappedSystems=arr(m.inventory).filter(item=>
+      /^[a-f0-9]{24}$/i.test(String(item?.id||"")) &&
+      isElectromechanicalSystem(item) && linkedBuildingForSystem(item,m.buildings)
+    );
     const mapSubtitle=mapImage
-      ? "תמונת האתר עם שכבת מבנים · לחיצה פותחת מבנה · מצב מיקום מאפשר לגרור ולשמור X/Y"
+      ? "תמונת האתר עם מבנים ומערכות אלקטרומכניות משויכות · מצב מיקום מאפשר לגרור ולשמור כל פריט"
       : "עיר מבנים דינמית · Hover מציג תצוגת מבנה קבועה · לחיצה פותחת את המבנה · גרירה מזיזה את המפה";
     return `
       ${hero("site",`כרטיס אתר - ${state.site.name}`,"תמונת מצב · בקרה וביצוע בזמן אמת")}
@@ -6929,15 +7040,15 @@ function brandedSiteDashboard(){
         <div class="command-top">
           <div class="command-main-column">
             <section class="command-panel map-panel">
-              <div class="command-head"><div><div class="command-title">מפת אתר אינטראקטיבית</div><div class="command-sub">${mapSubtitle}</div></div><div class="map-head-actions">${mapImage?`<span class="map-layout-status" id="mapLayoutStatus">${layoutLoading?"טוען מיקומים…":state.siteLayout?.error||""}</span><button type="button" class="map-layout-btn" id="mapLayoutEdit" ${layoutLoading?"disabled":""}>מיקום מבנים</button><button type="button" class="map-layout-btn save" id="mapLayoutSave" hidden>שמור מיקומים</button><button type="button" class="map-layout-btn cancel" id="mapLayoutCancel" hidden>בטל</button>`:""}<button class="command-link" data-go="buildings">רשימת מבנים ←</button></div></div>
+              <div class="command-head"><div><div class="command-title">מפת אתר אינטראקטיבית</div><div class="command-sub">${mapSubtitle}</div></div><div class="map-head-actions">${mapImage?`<span class="map-layout-status" id="mapLayoutStatus">${layoutLoading?"טוען מיקומים…":state.siteLayout?.error||""}</span><button type="button" class="map-layout-btn" id="mapLayoutEdit" ${layoutLoading?"disabled":""}>מיקום מבנים ומערכות</button><button type="button" class="map-layout-btn save" id="mapLayoutSave" hidden>שמור מיקומים</button><button type="button" class="map-layout-btn cancel" id="mapLayoutCancel" hidden>בטל</button>`:""}<button class="command-link" data-go="buildings">רשימת מבנים ←</button></div></div>
               <div class="camp-map${mapImage?" has-site-photo":""}">
                 <div class="camp-map-stage${mapImage?" has-site-photo":""}">${campusSvg(m)}</div>
                 <div class="camp-building-preview" id="campBuildingPreview"></div>
                 <div class="map-stat">
-                  <strong>${sourceStatus("buildings")==="loading" ? "טוען מבנים…" : m.buildings.length+" מבנים"} · ${sourceStatus("rooms")==="loading" ? "טוען חדרים…" : m.rooms.length+" חדרים"}</strong>
+                  <strong>${sourceStatus("buildings")==="loading" ? "טוען מבנים…" : m.buildings.length+" מבנים"} · ${sourceStatus("rooms")==="loading" ? "טוען חדרים…" : m.rooms.length+" חדרים"} · ${sourceStatus("inventory")==="loading" ? "מערכות בטעינה" : mappedSystems.length+" מערכות אלקטרומכניות"}</strong>
                   <span>${sourceStatus("issues")==="loading" ? "תקלות בטעינה" : m.openIssues.length+" תקלות פתוחות"} · ${sourceStatus("paka")==="loading" ? "פק״עות בטעינה" : m.activePaka.length+" פק״עות פעילות"}</span>
                 </div>
-                <div class="map-legend"><span><i style="background:#31a58d"></i>תקין</span><span><i style="background:#ee5662"></i>מוקד תקלה</span><span><i style="background:#f2a62f"></i>בביצוע</span></div>
+                <div class="map-legend"><span><i style="background:#31a58d"></i>תקין</span><span><i style="background:#ee5662"></i>מוקד תקלה</span><span><i style="background:#f2a62f"></i>בביצוע</span><span><i class="system-legend-dot"></i>מערכת אלקטרומכנית</span></div>
               </div>
             </section>
             ${attentionPanel(m)}

@@ -179,27 +179,43 @@ test("serves asset metadata and files only from local storage", async () => {
   });
 });
 
-test("persists normalized building positions per site", async () => {
+test("persists normalized building and electromechanical-system positions per site", async () => {
   const siteId = "a".repeat(24);
   const buildingId = "b".repeat(24);
+  const systemId = "c".repeat(24);
   await withServer(async (base) => {
     const savedResponse = await fetch(`${base}/api/sites/${siteId}/layout/`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ positions: { [buildingId]: { x: 42.345, y: 67.891 } } })
+      body: JSON.stringify({
+        positions: { [buildingId]: { x: 42.345, y: 67.891 } },
+        systemPositions: { [systemId]: { x: 51.236, y: 61.774 } }
+      })
     });
     assert.equal(savedResponse.status, 200);
     const saved = await savedResponse.json();
     assert.deepEqual(saved.positions[buildingId], { x: 42.35, y: 67.89 });
+    assert.deepEqual(saved.systemPositions[systemId], { x: 51.24, y: 61.77 });
 
     const loaded = await fetch(`${base}/api/sites/${siteId}/layout/`).then((response) => response.json());
     assert.deepEqual(loaded.positions, saved.positions);
+    assert.deepEqual(loaded.systemPositions, saved.systemPositions);
     assert.ok(loaded.updatedAt);
+
+    const legacySave = await fetch(`${base}/api/sites/${siteId}/layout`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ positions: { [buildingId]: { x: 25, y: 30 } } })
+    }).then((response) => response.json());
+    assert.deepEqual(legacySave.systemPositions, saved.systemPositions);
 
     const invalid = await fetch(`${base}/api/sites/${siteId}/layout`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ positions: { [buildingId]: { x: 140, y: 20 } } })
+      body: JSON.stringify({
+        positions: { [buildingId]: { x: 40, y: 20 } },
+        systemPositions: { [systemId]: { x: 140, y: 20 } }
+      })
     });
     assert.equal(invalid.status, 400);
   });

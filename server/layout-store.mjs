@@ -2,8 +2,9 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 const SITE_ID_PATTERN = /^[a-f0-9]{24}$/i;
-const BUILDING_ID_PATTERN = /^[a-f0-9]{24}$/i;
+const RECORD_ID_PATTERN = /^[a-f0-9]{24}$/i;
 const MAX_BUILDINGS = 500;
+const MAX_SYSTEMS = 2000;
 
 function clientError(message, code = "invalid_layout") {
   const error = new Error(message);
@@ -18,22 +19,22 @@ function validateSiteId(siteId) {
   return value;
 }
 
-function normalizedPositions(input) {
+function normalizedPositions(input, { maxEntries, recordLabel }) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw clientError("positions must be an object");
   }
   const entries = Object.entries(input);
-  if (entries.length > MAX_BUILDINGS) throw clientError("Too many building positions");
+  if (entries.length > maxEntries) throw clientError(`Too many ${recordLabel} positions`);
 
   const result = {};
-  for (const [buildingId, raw] of entries) {
-    if (!BUILDING_ID_PATTERN.test(buildingId)) throw clientError("Invalid building identifier");
+  for (const [recordId, raw] of entries) {
+    if (!RECORD_ID_PATTERN.test(recordId)) throw clientError(`Invalid ${recordLabel} identifier`);
     const x = Number(raw?.x);
     const y = Number(raw?.y);
     if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 100 || y < 0 || y > 100) {
-      throw clientError("Building coordinates must be between 0 and 100");
+      throw clientError(`${recordLabel} coordinates must be between 0 and 100`);
     }
-    result[buildingId] = {
+    result[recordId] = {
       x: Math.round(x * 100) / 100,
       y: Math.round(y * 100) / 100
     };
@@ -68,23 +69,45 @@ export function createLayoutStore({ directory }) {
     return {
       siteId: id,
       positions: saved?.positions && typeof saved.positions === "object" ? saved.positions : {},
+      systemPositions: saved?.systemPositions && typeof saved.systemPositions === "object"
+        ? saved.systemPositions
+        : {},
       updatedAt: saved?.updatedAt || null
     };
   };
 
-  const save = async (siteId, input) => {
+  const save = async (siteId, input = {}) => {
     const id = validateSiteId(siteId);
-    const positions = normalizedPositions(input);
+    if (!input || typeof input !== "object" || Array.isArray(input)) {
+      throw clientError("layout must be an object");
+    }
+    const positions = normalizedPositions(input.positions || {}, {
+      maxEntries: MAX_BUILDINGS,
+      recordLabel: "building"
+    });
+    const hasSystemPositions = Object.hasOwn(input, "systemPositions");
+    const requestedSystemPositions = hasSystemPositions
+      ? normalizedPositions(input.systemPositions || {}, {
+          maxEntries: MAX_SYSTEMS,
+          recordLabel: "system"
+        })
+      : null;
     const operation = writeQueue.then(async () => {
       await mkdir(dataDir, { recursive: true });
       const database = await readDatabase();
       const updatedAt = new Date().toISOString();
-      database.version = 1;
-      database.sites[id] = { positions, updatedAt };
+      const previous = database.sites[id];
+      const systemPositions = requestedSystemPositions || (
+        previous?.systemPositions && typeof previous.systemPositions === "object"
+          ? previous.systemPositions
+          : {}
+      );
+      database.version = 2;
+      database.sites[id] = { positions, systemPositions, updatedAt };
       const temporary = `${target}.tmp-${process.pid}-${Date.now()}`;
       await writeFile(temporary, JSON.stringify(database, null, 2), { mode: 0o600 });
       await rename(temporary, target);
-      return { siteId: id, positions, updatedAt };
+      return { siteId: id, positions, systemPositions, updatedAt };
     });
     writeQueue = operation.catch(() => {});
     return operation;

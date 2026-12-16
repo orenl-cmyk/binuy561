@@ -289,6 +289,7 @@ function enrichSourceRow(source, row, transformed = {}) {
        consumer uses the link value and never falls back to inventoryType. */
     withValue(result, "subject", text(subject));
     withValue(result, "inventoryType", text(field("fld_1630", "סוג אינוונטר")));
+    withValue(result, "management", text(field("fld_2029", "אופן ניהול אינוונטר")));
     withValue(result, "readiness", text(field("fld_1619", "כשירות")));
     withValue(result, "readinessCategoryId", refId(category));
     withValue(result, "readinessCategory", text(category));

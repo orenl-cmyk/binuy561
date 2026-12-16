@@ -109,6 +109,7 @@ test("enriches live building, inventory and issue fields used by site KPIs", asy
         catalog: field("fld_1122", "קטלוג אינוונטר", { instance_id: "6".repeat(24), text: "מערכת גילוי אש" }),
         subject: field("fld_1989", "נושא אינוונטר", { instance_id: "9".repeat(24), text: "כיבוי אש" }),
         inventoryType: field("fld_1630", "סוג אינוונטר", "מערכת קבועה"),
+        management: field("fld_2029", "אופן ניהול אינוונטר", "אלקטרומכאני"),
         category: field("fld_1207", "קטגורית כשירות", category),
         readiness: field("fld_1619", "כשירות", "מצב טוב מאוד")
       } }]
@@ -119,6 +120,7 @@ test("enriches live building, inventory and issue fields used by site KPIs", asy
   assert.equal(inventory[0].subjectName, "כיבוי אש");
   assert.equal(inventory[0].subject, "כיבוי אש");
   assert.equal(inventory[0].inventoryType, "מערכת קבועה");
+  assert.equal(inventory[0].management, "אלקטרומכאני");
   assert.equal(inventory[0].readinessCategory, "תקשוב");
   assert.equal(inventory[0].readiness, "מצב טוב מאוד");
 
