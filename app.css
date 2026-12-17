@@ -4462,6 +4462,10 @@ table{font-size:10px!important}
   fill:#fff;font-size:10px;font-weight:900;font-family:Arial,"Noto Sans Hebrew",sans-serif;
   paint-order:stroke;stroke:rgba(16,59,91,.2);stroke-width:.7px;pointer-events:none;
 }
+.site-photo-map .map-building-visual{
+  transform-box:fill-box;transform-origin:center;transform:scale(var(--map-building-rest-scale,.72));
+  transition:transform .16s cubic-bezier(.2,.85,.2,1),filter .16s ease;pointer-events:none;
+}
 .site-photo-map .map-dot-tooltip{
   opacity:0;visibility:hidden;pointer-events:none;transition:opacity .12s ease;
 }
@@ -4472,6 +4476,9 @@ table{font-size:10px!important}
 .site-photo-map .map-building-dot.map-hover-active .map-dot-tooltip{opacity:1;visibility:visible}
 .site-photo-map .map-building-dot.map-hover-active .map-dot-halo{r:21}
 .site-photo-map .map-building-dot.map-hover-active .map-dot-core{r:15}
+.site-photo-map .map-building-dot.map-hover-active .map-building-visual{
+  transform:scale(var(--map-building-hover-scale,.98));filter:drop-shadow(0 4px 6px rgba(16,59,91,.22));
+}
 .site-photo-map .map-system-links{pointer-events:none}
 .site-photo-map .map-system-links line{
   stroke:#7b52d3;stroke-width:1.7;stroke-dasharray:5 4;stroke-linecap:round;opacity:.72;
@@ -4484,7 +4491,7 @@ table{font-size:10px!important}
 .site-photo-map .map-system.system-fire{--system-color:#d94b58}
 .site-photo-map .map-system.system-network{--system-color:#496fc4}
 .site-photo-map .map-system-visual{
-  transform-box:fill-box;transform-origin:center;transform:scale(.78);
+  transform-box:fill-box;transform-origin:center;transform:scale(var(--map-system-rest-scale,.64));
   transition:transform .16s cubic-bezier(.2,.85,.2,1),filter .16s ease;pointer-events:none;
 }
 .site-photo-map .map-system-halo{fill:#fff;fill-opacity:.95;stroke:color-mix(in srgb,var(--system-color) 30%,white);stroke-width:1.4}
@@ -4496,7 +4503,11 @@ table{font-size:10px!important}
 }
 .site-photo-map .map-system:hover .map-system-visual,
 .site-photo-map .map-system:focus-visible .map-system-visual,
-.site-photo-map .map-system.map-hover-active .map-system-visual{transform:scale(1.14);filter:drop-shadow(0 5px 7px rgba(38,29,85,.22))}
+.site-photo-map .map-system.map-hover-active .map-system-visual{transform:scale(var(--map-system-hover-scale,.96));filter:drop-shadow(0 5px 7px rgba(38,29,85,.22))}
+.site-photo-map .map-building-dot .building-hitbox,
+.site-photo-map .map-system .system-hitbox{
+  transform-box:fill-box;transform-origin:center;transform:scale(var(--map-marker-hit-scale,1));
+}
 .camp-map-stage.map-layer-buildings .map-systems,
 .camp-map-stage.map-layer-buildings .map-system-links{display:none}
 .camp-map-stage.map-layer-systems .camp-buildings,

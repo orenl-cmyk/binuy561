@@ -6334,11 +6334,15 @@ function photoCampusSvg(m,imageUrl){
 
     const placementByBuildingId=new Map(placed.map(item=>[String(item.building?.id||""),item]));
     const systemGroups=new Map();
+    const unlinkedSystems=[];
     arr(cache.inventory).filter(isElectromechanicalSystem).forEach(system=>{
       if(!/^[a-f0-9]{24}$/i.test(String(system?.id||"")))return;
       const building=linkedBuildingForSystem(system,buildings);
       const placement=building?placementByBuildingId.get(String(building.id||"")):null;
-      if(!building||!placement)return;
+      if(!building||!placement){
+        unlinkedSystems.push({system,building:null,placement:null});
+        return;
+      }
       const key=String(building.id||"");
       if(!systemGroups.has(key))systemGroups.set(key,[]);
       systemGroups.get(key).push({system,building,placement});
@@ -6358,13 +6362,25 @@ function photoCampusSvg(m,imageUrl){
       const yPct=Number.isFinite(Number(saved?.y))?Number(saved.y):Math.max(4,Math.min(96,defaultY/H*100));
       placedSystems.push({...entry,index,xPct,yPct,x:W*xPct/100,y:H*yPct/100});
     }));
+    const unlinkedColumns=Math.max(1,Math.min(11,Math.ceil(Math.sqrt(Math.max(1,unlinkedSystems.length)*1.9))));
+    const unlinkedRows=Math.max(1,Math.ceil(Math.max(1,unlinkedSystems.length)/unlinkedColumns));
+    unlinkedSystems.forEach((entry,index)=>{
+      const saved=systemPositions[String(entry.system.id||"")];
+      const column=index%unlinkedColumns;
+      const row=Math.floor(index/unlinkedColumns);
+      const defaultX=unlinkedColumns===1?50:7+(column/(unlinkedColumns-1))*86;
+      const defaultY=unlinkedRows===1?50:10+(row/(unlinkedRows-1))*80;
+      const xPct=Number.isFinite(Number(saved?.x))?Number(saved.x):defaultX;
+      const yPct=Number.isFinite(Number(saved?.y))?Number(saved.y):defaultY;
+      placedSystems.push({...entry,index,xPct,yPct,x:W*xPct/100,y:H*yPct/100});
+    });
 
     return `<svg class="site-photo-map" viewBox="0 0 ${W} ${H}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="מפת אתר על גבי תמונת האתר עם ${buildings.length} מבנים ו-${placedSystems.length} מערכות אלקטרומכניות">
       <defs><linearGradient id="sitePhotoShade" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".04"/><stop offset="1" stop-color="#103b5b" stop-opacity=".14"/></linearGradient></defs>
       <rect width="${W}" height="${H}" rx="24" fill="#edf4f6"/>
       <image data-site-map-image data-image-key="${esc(siteMapImageKey())}" href="${esc(imageUrl)}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="xMidYMid meet"/>
       <rect x="4" y="4" width="${W-8}" height="${H-8}" rx="22" fill="url(#sitePhotoShade)" stroke="rgba(255,255,255,.78)" stroke-width="8"/>
-      <g class="map-system-links">${placedSystems.map(item=>`<line data-system-link="${esc(item.system.id)}" x1="${item.placement.x}" y1="${item.placement.y}" x2="${item.x}" y2="${item.y}"/>`).join("")}</g>
+      <g class="map-system-links">${placedSystems.filter(item=>item.placement).map(item=>`<line data-system-link="${esc(item.system.id)}" x1="${item.placement.x}" y1="${item.placement.y}" x2="${item.x}" y2="${item.y}"/>`).join("")}</g>
       <g class="camp-buildings">${placed.map(p=>{
         const id=esc(p.building.id);
         const name=buildingName(p.building)||"מבנה ללא שם";
@@ -6382,9 +6398,11 @@ function photoCampusSvg(m,imageUrl){
         const marker=issues>0?"issue":(paka>0?"work":"ok");
         const markerColor=marker==="issue"?"#ee5662":marker==="work"?"#f2a62f":"#31a58d";
         return `<g class="map-building real-building map-layout-item layout-building map-building-dot marker-${marker}" data-building-id="${id}" data-building-name="${esc(name)}" data-building-number="${esc(number)}" data-building-label="${label}" data-building-rooms="${rooms}" data-building-floors="${floors}" data-building-issues="${issues}" data-building-paka="${paka}" data-cluster-index="${p.index}" data-layout-x="${p.xPct}" data-layout-y="${p.yPct}" data-map-x="${p.x}" data-map-y="${p.y}" data-map-scale="1" data-ground-y="0" data-map-extent="30" data-map-min-y="30" transform="translate(${p.x} ${p.y})">
-          <circle class="map-dot-halo" cx="0" cy="0" r="19" fill="#fff" fill-opacity=".94"/>
-          <circle class="map-dot-core" cx="0" cy="0" r="14" fill="${markerColor}"/>
-          <text class="map-dot-number" x="0" y="0" dy=".35em" text-anchor="middle">${visibleNumber}</text>
+          <g class="map-building-visual" aria-hidden="true">
+            <circle class="map-dot-halo" cx="0" cy="0" r="19" fill="#fff" fill-opacity=".94"/>
+            <circle class="map-dot-core" cx="0" cy="0" r="14" fill="${markerColor}"/>
+            <text class="map-dot-number" x="0" y="0" dy=".35em" text-anchor="middle">${visibleNumber}</text>
+          </g>
           <g class="map-dot-tooltip" transform="translate(${tooltipX} ${tooltipY})" aria-hidden="true">
             <rect x="-96" y="-22" width="192" height="46" rx="11"/>
             <text class="map-dot-tooltip-name" x="0" y="-4" text-anchor="middle">${tooltipName}</text>
@@ -6396,10 +6414,10 @@ function photoCampusSvg(m,imageUrl){
       <g class="map-systems">${placedSystems.map(item=>{
         const system=item.system;
         const systemName=String(system.name||system.inventoryName||system.systemDescription||"מערכת אלקטרומכנית");
-        const buildingLabel=buildingName(item.building)||system.buildingName||"מבנה לא מוגדר";
-        const linkedBuildingNumber=buildingNumber(item.building);
+        const buildingLabel=item.building?(buildingName(item.building)||system.buildingName||"מבנה לא מוגדר"):"ללא שיוך למבנה";
+        const linkedBuildingNumber=item.building?buildingNumber(item.building):"";
         const kind=topicKind(inventorySubject(system));
-        return `<g class="map-system map-layout-item system-${kind}" data-system-id="${esc(system.id)}" data-linked-building-id="${esc(item.building.id)}" data-system-label="${esc(systemName)}" data-system-subject="${esc(inventorySubject(system))}" data-linked-building-number="${esc(linkedBuildingNumber)}" data-map-x="${item.x}" data-map-y="${item.y}" data-map-scale="1" data-ground-y="0" data-map-extent="28" data-map-min-y="28" transform="translate(${item.x} ${item.y})">
+        return `<g class="map-system map-layout-item system-${kind}" data-system-id="${esc(system.id)}" data-linked-building-id="${esc(item.building?.id||"")}" data-system-label="${esc(systemName)}" data-system-subject="${esc(inventorySubject(system))}" data-linked-building-number="${esc(linkedBuildingNumber)}" data-map-x="${item.x}" data-map-y="${item.y}" data-map-scale="1" data-ground-y="0" data-map-extent="28" data-map-min-y="28" transform="translate(${item.x} ${item.y})">
           <title>${esc(systemName)} · ${esc(buildingLabel)}</title>
           <g class="map-system-visual" aria-hidden="true">
             <circle class="map-system-halo" cx="0" cy="0" r="21"/>
@@ -6900,6 +6918,11 @@ function bindCampusMap(){
       const centerY=stage.scrollHeight?((stage.scrollTop+stage.clientHeight/2)/stage.scrollHeight):.5;
       state.mapZoom=zoom;
       stage.style.setProperty("--map-zoom-width",`${Math.round(zoom*100)}%`);
+      stage.style.setProperty("--map-building-rest-scale",String(.72/zoom));
+      stage.style.setProperty("--map-building-hover-scale",String(.98/zoom));
+      stage.style.setProperty("--map-system-rest-scale",String(.64/zoom));
+      stage.style.setProperty("--map-system-hover-scale",String(.96/zoom));
+      stage.style.setProperty("--map-marker-hit-scale",String(1/zoom));
       stage.classList.toggle("is-map-zoomed",zoom>1.001);
       updateZoomUi(zoom);
       hidePreview();
@@ -7186,10 +7209,10 @@ function brandedSiteDashboard(){
     const layoutLoading=state.siteLayout?.status==="loading";
     const mappedSystems=arr(m.inventory).filter(item=>
       /^[a-f0-9]{24}$/i.test(String(item?.id||"")) &&
-      isElectromechanicalSystem(item) && linkedBuildingForSystem(item,m.buildings)
+      isElectromechanicalSystem(item)
     );
     const mapSubtitle=mapImage
-      ? "תמונת האתר עם מבנים ומערכות אלקטרומכניות משויכות · מצב מיקום מאפשר לגרור ולשמור כל פריט"
+      ? "תמונת האתר עם כל המערכות האלקטרומכאניות · שיוך למבנה מוצג כשהוא קיים · ניתן לגרור ולשמור כל פריט"
       : "עיר מבנים דינמית · Hover מציג תצוגת מבנה קבועה · לחיצה פותחת את המבנה · גרירה מזיזה את המפה";
     return `
       ${hero("site",`כרטיס אתר - ${state.site.name}`,"תמונת מצב · בקרה וביצוע בזמן אמת")}
