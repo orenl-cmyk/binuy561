@@ -30,6 +30,8 @@ function sitepDebugTable(label, data){
    ========================================================= */
 
 const APP_QS = new URLSearchParams(location.search);
+let APP_VERSION = "2026.12.17-r1";
+let DATA_NAMES_SCHEMA_COVERAGE = "941/941";
 const DEFAULT_API_BASE = location.protocol === "file:" ? "http://localhost:8080" : location.origin;
 const API_BASE = (APP_QS.get("api") || DEFAULT_API_BASE).replace(/\/+$/, "");
 const apiUrl = path => API_BASE + (path.startsWith("/") ? path : "/" + path);
@@ -37,6 +39,17 @@ const backendUrl = path => {
     if(/^https?:\/\//i.test(path)) return path;
     return apiUrl(path);
 };
+
+async function fetchAppVersion(){
+    try{
+        const response=await fetch(apiUrl("/health"),{cache:"no-store"});
+        if(!response.ok)return;
+        const body=await response.json();
+        if(body?.version)APP_VERSION=String(body.version);
+        const rows=Number(body?.schema?.sourceRows);
+        if(Number.isFinite(rows)&&rows>0)DATA_NAMES_SCHEMA_COVERAGE=`${rows}/${rows}`;
+    }catch{}
+}
 
 function apiBodyError(body){
     if(!body || typeof body!=="object") return "";
@@ -751,10 +764,15 @@ function renderHeader(){
                         <span class="refresh-spin" aria-hidden="true">↻</span>
                         <span>רענן נתונים</span>
                     </button>
-                    <button type="button" class="cache-settings-btn" id="refreshSettingsBtn" aria-label="אפשרויות רענון" aria-expanded="false" title="אפשרויות רענון וניקוי מטמון">
+                    <button type="button" class="cache-settings-btn" id="refreshSettingsBtn" aria-label="אפשרויות רענון · גרסה ${esc(APP_VERSION)}" aria-expanded="false" title="אפשרויות רענון · גרסה ${esc(APP_VERSION)}">
                         ${pulseFactIcon("settings")}
                     </button>
                     <div class="refresh-menu" id="refreshMenu" hidden>
+                        <div class="refresh-version-card">
+                            <span>גרסת מערכת</span>
+                            <strong dir="ltr">${esc(APP_VERSION)}</strong>
+                            <small dir="ltr">Data Names ${esc(DATA_NAMES_SCHEMA_COVERAGE)}</small>
+                        </div>
                         <button type="button" data-refresh-action="reload">
                             <strong>רענון נתונים</strong>
                             <span>טעינה מחדש מהשרת</span>
@@ -7528,7 +7546,7 @@ async function startApp(){
             initialSiteId &&
             cached.some(site=>String(site.id)===String(initialSiteId))
         );
-        const freshData=Promise.allSettled([loadAssets(),fetchInitialSites()]);
+        const freshData=Promise.allSettled([loadAssets(),fetchInitialSites(),fetchAppVersion()]);
 
         if(canOpenCached){
             SITES=cached;
@@ -7554,3 +7572,4 @@ async function startApp(){
 }
 
 startApp();
+

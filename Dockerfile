@@ -8,7 +8,8 @@ ARG APP_VERSION=dev
 LABEL org.opencontainers.image.title="Simply Sites" \
       org.opencontainers.image.version="${APP_VERSION}" \
       com.simplyapp.product="binuy561"
-ENV NODE_ENV=production \
+ENV APP_VERSION="${APP_VERSION}" \
+    NODE_ENV=production \
     PORT=8080
 WORKDIR /app
 COPY --from=dependencies /app/node_modules ./node_modules
@@ -19,3 +20,4 @@ EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
 CMD ["node", "server/index.mjs"]
+

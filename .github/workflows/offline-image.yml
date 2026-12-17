@@ -33,7 +33,7 @@ jobs:
         shell: bash
         run: |
           version="${{ inputs.version }}"
-          if [ -z "$version" ]; then version="$(git rev-parse --short=12 HEAD)"; fi
+          if [ -z "$version" ]; then version="$(tr -d '\r\n' < APP_VERSION)"; fi
           if ! [[ "$version" =~ ^[A-Za-z0-9._-]+$ ]]; then
             echo "Invalid version: $version" >&2
             exit 1
@@ -72,3 +72,4 @@ jobs:
           path: offline-artifact/
           if-no-files-found: error
           retention-days: 14
+

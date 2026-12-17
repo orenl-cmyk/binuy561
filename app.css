@@ -4690,6 +4690,7 @@ table{font-size:10px!important}
 
 .refresh-actions{position:relative;display:flex;align-items:center;direction:rtl}.cache-refresh-btn{border-radius:0 10px 10px 0!important}.cache-settings-btn{width:40px;height:40px;display:grid;place-items:center;border:1px solid #cedee4;border-right:0;border-radius:10px 0 0 10px;background:#fff;color:#4d6d7e;cursor:pointer}.cache-settings-btn svg{width:19px;height:19px}.cache-settings-btn:hover,.cache-settings-btn[aria-expanded="true"]{background:#eef7f8;color:#168097}.cache-refresh-btn.is-loading .refresh-spin{display:inline-block;animation:refreshRotate .8s linear infinite}@keyframes refreshRotate{to{transform:rotate(360deg)}}
 .refresh-menu{position:absolute;direction:rtl;top:calc(100% + 8px);left:0;width:270px;padding:7px;border:1px solid #d9e5ea;border-radius:13px;background:#fff;box-shadow:0 18px 42px rgba(20,58,77,.18);z-index:30}.refresh-menu[hidden]{display:none}.refresh-menu button{display:grid;gap:2px;width:100%;padding:10px;border:0;border-radius:9px;background:transparent;text-align:right;font:inherit;cursor:pointer}.refresh-menu button:hover{background:#eef7f8}.refresh-menu strong{font-size:12px;color:#244a5c}.refresh-menu span,.refresh-menu small{font-size:9px;color:#718895}.refresh-menu>small{display:block;padding:7px 10px 4px;border-top:1px solid #edf2f4;margin-top:3px}
+.refresh-version-card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 10px;margin:1px 1px 6px;padding:10px 11px;border:1px solid #cfe3e8;border-radius:10px;background:linear-gradient(135deg,#f2fafb,#e7f3f6)}.refresh-version-card>span{font-weight:800;color:#315b6d}.refresh-version-card>strong{font-size:13px!important;letter-spacing:.02em;color:#0d758d!important}.refresh-version-card>small{grid-column:1/-1;text-align:left;color:#557783!important}
 
 table tbody tr{transition:.15s ease}table tbody tr:hover{background:#f4fafb!important}table td{vertical-align:middle!important}
 
@@ -4806,3 +4807,4 @@ table tbody tr{transition:.15s ease}table tbody tr:hover{background:#f4fafb!impo
     opacity:1!important;transform:none!important;transform-origin:center!important;
   }
 }
+

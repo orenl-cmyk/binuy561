@@ -3,7 +3,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: binuy561:local
+      args:
+        APP_VERSION: ${APP_VERSION:-2026.12.17-r1}
+    image: binuy561:${APP_VERSION:-2026.12.17-r1}
     ports:
       - "127.0.0.1:8080:8080"
     env_file:
@@ -46,7 +48,7 @@ services:
       - no-new-privileges:true
 
   assets-sync:
-    image: binuy561:local
+    image: binuy561:${APP_VERSION:-2026.12.17-r1}
     command: ["node", "server/sync-assets.mjs"]
     env_file:
       - .env
@@ -62,3 +64,4 @@ volumes:
   caddy_data:
   caddy_config:
   site_layouts:
+

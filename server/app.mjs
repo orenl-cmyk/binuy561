@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { configStatus } from "./config.mjs";
 import { SOURCE_CONFIG, extractInstances, transformSites, transformSourceResponse } from "./transforms.mjs";
-import { queryEntityWithSchemaFallback } from "./schema-compat.mjs";
+import { queryEntityWithSchemaFallback, schemaAliasMetadata } from "./schema-compat.mjs";
 import { UpstreamError } from "./origami.mjs";
 import { createLayoutStore } from "./layout-store.mjs";
 
@@ -13,6 +13,7 @@ const DEFAULT_STATIC_DIR = resolve(fileURLToPath(new URL("..", import.meta.url))
 const SITE_ID_PATTERN = /^[a-f0-9]{24}$/i;
 const FILE_ID_PATTERN = /^[a-f0-9]{24}$/i;
 const ACCESS_COOKIE = "binuy_access";
+const APP_VERSION = process.env.APP_VERSION || "2026.12.17-r1";
 const STATIC_EXTENSIONS = new Set([".html", ".js", ".css", ".svg", ".jpeg", ".jpg", ".png", ".webp", ".ico"]);
 const STATIC_JSON_FILES = new Set(["manifest.json"]);
 const BLOCKED_PREFIXES = ["server/", ".git/", ".github/", ".do/", "node_modules/"];
@@ -277,7 +278,13 @@ export function createAppServer({
       }
 
       if (request.method === "GET" && url.pathname === "/health") {
-        json(response, 200, { status: "ok", service: "binuy561", origami: configStatus(config) });
+        json(response, 200, {
+          status: "ok",
+          service: "binuy561",
+          version: APP_VERSION,
+          schema: schemaAliasMetadata,
+          origami: configStatus(config)
+        });
         return;
       }
 
@@ -429,3 +436,4 @@ export function createAppServer({
   server.on("clientError", (_error, socket) => socket.end("HTTP/1.1 400 Bad Request\r\n\r\n"));
   return server;
 }
+

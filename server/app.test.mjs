@@ -70,6 +70,8 @@ test("serves health, UI and direct Origami-backed sites from one origin", async 
   await withServer(async (base) => {
     const health = await fetch(`${base}/health`).then((response) => response.json());
     assert.equal(health.status, "ok");
+    assert.equal(health.version, "2026.12.17-r1");
+    assert.equal(health.schema.sourceRows, 941);
     assert.equal(health.origami.configured, true);
 
     const sitesResponse = await fetch(`${base}/api/sites`);
@@ -243,3 +245,4 @@ test("rejects unsafe routes and invalid data requests", async () => {
     assert.equal((await invalidApi.json()).error.code, "invalid_source");
   });
 });
+
