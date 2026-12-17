@@ -3,7 +3,7 @@ set -u
 
 PRODUCT="binuy561"
 SERVICE="simply-sites"
-PAYLOAD_DIR="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
+PAYLOAD_INPUT="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 CONFIG_DIR="${SIMPLY_SITES_CONFIG_DIR:-/etc/simply-sites}"
 ENV_FILE="$CONFIG_DIR/simply-sites.env"
 SERVICE_CONF="$CONFIG_DIR/service.conf"
@@ -81,6 +81,11 @@ trap 'handle_signal TERM' TERM
 [[ "$HEALTH_ATTEMPTS" =~ ^[1-9][0-9]*$ ]] || fail "SIMPLY_SITES_HEALTH_ATTEMPTS must be a positive integer."
 for command in podman systemctl curl sha256sum awk grep sort seq sleep tr; do require_command "$command"; done
 
+# Resolve once before changing directories. The Windows launcher intentionally
+# uploads to a path relative to the SSH user's home directory.
+PAYLOAD_DIR="$(cd "$PAYLOAD_INPUT" 2>/dev/null && pwd)" \
+  || fail "Package folder was not found: $PAYLOAD_INPUT"
+
 for file in VERSION IMAGE_REF SHA256SUMS simply-sites-image-amd64.tar.gz; do
   [ -f "$PAYLOAD_DIR/$file" ] || fail "Package file is missing: $file"
 done
@@ -157,3 +162,4 @@ done < <(podman images --filter "label=com.simplyapp.product=$PRODUCT" --format 
 
 printf '\nUPDATE OK\nVersion: %s\nHealth: 200\nReady: 200\nOrigami sites: %s\nConfiguration: preserved\n' \
   "$VERSION" "$sites_status"
+

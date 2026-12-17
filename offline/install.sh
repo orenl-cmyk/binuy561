@@ -3,7 +3,7 @@ set -Eeuo pipefail
 
 PRODUCT="binuy561"
 SERVICE="simply-sites"
-PAYLOAD_DIR="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
+PAYLOAD_INPUT="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 CONFIG_DIR="/etc/simply-sites"
 STATE_DIR="/var/lib/simply-sites"
 ENV_FILE="$CONFIG_DIR/simply-sites.env"
@@ -18,6 +18,9 @@ require_command() { command -v "$1" >/dev/null 2>&1 || die "Required command is 
 
 if [ "$(id -u)" -ne 0 ]; then die "Run this installer as root (or through sudo)."; fi
 for command in podman systemctl curl tar gzip sha256sum awk grep sort install; do require_command "$command"; done
+
+PAYLOAD_DIR="$(cd "$PAYLOAD_INPUT" 2>/dev/null && pwd)" \
+  || die "Package folder was not found: $PAYLOAD_INPUT"
 
 for file in VERSION IMAGE_REF SHA256SUMS simply-sites-image-amd64.tar.gz assets.tar.gz rollback.sh; do
   [ -f "$PAYLOAD_DIR/$file" ] || die "Package file is missing: $file"
@@ -222,3 +225,4 @@ while read -r image_id; do
 done < <(podman images --filter "label=com.simplyapp.product=$PRODUCT" --format '{{.ID}}' | sort -u)
 
 printf '\nINSTALLATION OK\nVersion: %s\nURL: %s\nService: active\nHealth: 200\nReady: 200\nOrigami sites: valid\n' "$VERSION" "$SERVICE_URL"
+

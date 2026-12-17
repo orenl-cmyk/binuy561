@@ -4,8 +4,8 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        APP_VERSION: ${APP_VERSION:-2026.12.17-r1}
-    image: binuy561:${APP_VERSION:-2026.12.17-r1}
+        APP_VERSION: ${APP_VERSION:-2026.12.17-r2}
+    image: binuy561:${APP_VERSION:-2026.12.17-r2}
     ports:
       - "127.0.0.1:8080:8080"
     env_file:
@@ -48,7 +48,7 @@ services:
       - no-new-privileges:true
 
   assets-sync:
-    image: binuy561:${APP_VERSION:-2026.12.17-r1}
+    image: binuy561:${APP_VERSION:-2026.12.17-r2}
     command: ["node", "server/sync-assets.mjs"]
     env_file:
       - .env

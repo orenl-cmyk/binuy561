@@ -30,7 +30,7 @@ function sitepDebugTable(label, data){
    ========================================================= */
 
 const APP_QS = new URLSearchParams(location.search);
-let APP_VERSION = "2026.12.17-r1";
+let APP_VERSION = "2026.12.17-r2";
 let DATA_NAMES_SCHEMA_COVERAGE = "941/941";
 const DEFAULT_API_BASE = location.protocol === "file:" ? "http://localhost:8080" : location.origin;
 const API_BASE = (APP_QS.get("api") || DEFAULT_API_BASE).replace(/\/+$/, "");

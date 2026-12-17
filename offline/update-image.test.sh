@@ -128,7 +128,7 @@ setup_case() {
 }
 
 run_case() {
-  local name="$1" scenario="$2" expected_rc="$3" fixture rc config_before config_after
+  local name="$1" scenario="$2" expected_rc="$3" payload_mode="${4:-absolute}" fixture rc config_before config_after
   fixture="$(setup_case "$name" "$scenario")"
   if [ "$scenario" = checksum_fail ]; then printf '0  simply-sites-image-amd64.tar.gz\n' > "$fixture/payload/SHA256SUMS"; fi
   if [ "$scenario" = missing_current ]; then rm "$fixture/state/current"; fi
@@ -137,10 +137,20 @@ run_case() {
   fi
   config_before="$("$REAL_SHA256SUM" "$fixture/config/simply-sites.env" "$fixture/config/service.conf")"
   set +e
-  PATH="$fixture/bin:$PATH" FIXTURE="$fixture" SCENARIO="$scenario" \
-    SIMPLY_SITES_CONFIG_DIR="$fixture/config" \
-    SIMPLY_SITES_HEALTH_ATTEMPTS=2 \
-    "$BASH_BIN" "$SUBJECT" "$fixture/payload" > "$fixture/output.log" 2>&1
+  if [ "$payload_mode" = relative ]; then
+    (
+      cd "$fixture"
+      PATH="$fixture/bin:$PATH" FIXTURE="$fixture" SCENARIO="$scenario" \
+        SIMPLY_SITES_CONFIG_DIR="$fixture/config" \
+        SIMPLY_SITES_HEALTH_ATTEMPTS=2 \
+        "$BASH_BIN" "$SUBJECT" payload
+    ) > "$fixture/output.log" 2>&1
+  else
+    PATH="$fixture/bin:$PATH" FIXTURE="$fixture" SCENARIO="$scenario" \
+      SIMPLY_SITES_CONFIG_DIR="$fixture/config" \
+      SIMPLY_SITES_HEALTH_ATTEMPTS=2 \
+      "$BASH_BIN" "$SUBJECT" "$fixture/payload" > "$fixture/output.log" 2>&1
+  fi
   rc=$?
   set -e
   assert_equals "$rc" "$expected_rc"
@@ -157,6 +167,10 @@ assert_equals "$(cat "$fixture/state/current")" 'new-id'
 assert_equals "$(cat "$fixture/state/previous")" 'old-id'
 assert_equals "$(cat "$fixture/rmi.log")" 'stale-simply-id'
 assert_contains "$fixture/podman.log" 'label=com.simplyapp.product=binuy561'
+
+fixture="$(run_case relative_payload success 0 relative)"
+assert_contains "$fixture/output.log" 'UPDATE OK'
+assert_contains "$fixture/podman.log" "$fixture/payload/simply-sites-image-amd64.tar.gz"
 
 fixture="$(run_case private_success private_success 0)"
 assert_contains "$fixture/output.log" 'UPDATE OK'
@@ -203,4 +217,5 @@ fixture="$(run_case sites_warning sites_warning 0)"
 assert_contains "$fixture/output.log" 'warning - service is healthy, but the Origami sites check did not complete'
 assert_equals "$(cat "$fixture/state/current")" 'new-id'
 
-printf 'Updater failure-path tests: 12/12 passed\n'
+printf 'Updater failure-path tests: 13/13 passed\n'
+
